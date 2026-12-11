@@ -12,8 +12,10 @@
   "dependencies": {
     "@fontsource/orbitron": "^5.3.1",
     "@fontsource/rajdhani": "^5.3.1",
+    "dexie": "^4.4.7",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
