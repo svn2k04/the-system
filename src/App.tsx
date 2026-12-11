@@ -20,7 +20,7 @@ function App() {
       <header className="shell-header">THE SYSTEM</header>
 
       <main className="shell-content">
-        <section className="panel">
+                <section className="panel" key={tab}>
           <h2>{current?.label}</h2>
           <p>No data yet.</p>
         </section>
