@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 import Awakening from './screens/Awakening'
+import DataPanel from './screens/DataPanel'
 import Status from './screens/Status'
 import { useProfileStore } from './store/profileStore'
 
@@ -49,20 +50,25 @@ function App() {
 
   const current = TABS.find((t) => t.id === tab)
 
+  let content
+  if (tab === 'status' && profile) {
+    content = <Status key="status" profile={profile} />
+  } else if (tab === 'more') {
+    content = <DataPanel key="more" />
+  } else {
+    content = (
+      <section className="panel" key={tab}>
+        <h2>{current?.label}</h2>
+        <p>No data yet.</p>
+      </section>
+    )
+  }
+
   return (
     <div className="shell">
       <header className="shell-header">THE SYSTEM</header>
 
-      <main className="shell-content">
-        {tab === 'status' && profile ? (
-          <Status key="status" profile={profile} />
-        ) : (
-          <section className="panel" key={tab}>
-            <h2>{current?.label}</h2>
-            <p>No data yet.</p>
-          </section>
-        )}
-      </main>
+      <main className="shell-content">{content}</main>
 
       <nav className="tab-bar">
         {TABS.map((t) => (
