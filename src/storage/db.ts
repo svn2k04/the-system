@@ -10,12 +10,27 @@ export interface Profile {
   physicalXp: number
 }
 
-// Version 1 of the database. When the structure changes later,
-// add a version(2) block with an upgrade step. Never edit version 1.
-export const db = new Dexie('the-system') as Dexie & {
-  profile: EntityTable<Profile, 'id'>
+// Health state is chosen ONLY by the user. It never changes by date.
+export type HealthState = 'normal' | 'restricted' | 'recovery'
+
+export interface HealthRecord {
+  id: number
+  state: HealthState
+  changedAt: number
 }
 
+export const db = new Dexie('the-system') as Dexie & {
+  profile: EntityTable<Profile, 'id'>
+  health: EntityTable<HealthRecord, 'id'>
+}
+
+// Never edit an existing version. Add a new version with the full table list.
 db.version(1).stores({
   profile: 'id',
+})
+
+// Version 2: adds the health table. Existing profile data is kept.
+db.version(2).stores({
+  profile: 'id',
+  health: 'id',
 })
