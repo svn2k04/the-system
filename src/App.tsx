@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 import Awakening from './screens/Awakening'
+import Status from './screens/Status'
 import { useProfileStore } from './store/profileStore'
 
 type Tab = 'status' | 'quests' | 'train' | 'mind' | 'more'
@@ -53,14 +54,14 @@ function App() {
       <header className="shell-header">THE SYSTEM</header>
 
       <main className="shell-content">
-        <section className="panel" key={tab}>
-          <h2>{current?.label}</h2>
-          {tab === 'status' && profile ? (
-            <p>HUNTER: {profile.hunterName}</p>
-          ) : (
+        {tab === 'status' && profile ? (
+          <Status key="status" profile={profile} />
+        ) : (
+          <section className="panel" key={tab}>
+            <h2>{current?.label}</h2>
             <p>No data yet.</p>
-          )}
-        </section>
+          </section>
+        )}
       </main>
 
       <nav className="tab-bar">
