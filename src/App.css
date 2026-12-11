@@ -1,0 +1,18 @@
+main {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  text-align: center;
+}
+
+h1 {
+  margin: 0 0 12px;
+  letter-spacing: 0.3em;
+  color: var(--accent);
+  text-shadow: 0 0 18px var(--accent-glow);
+}
+
+p {
+  color: var(--text-dim);
+  letter-spacing: 0.15em;
+}

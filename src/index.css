@@ -1,0 +1,29 @@
+/* THE SYSTEM - base theme (Rank E: electric blue) */
+
+:root {
+  --bg-deep: #02040a;
+  --bg-panel: #070d1a;
+  --accent: #2e9bff;
+  --accent-glow: rgba(46, 155, 255, 0.45);
+  --text-main: #e6f1ff;
+  --text-dim: #7f93b0;
+  --border: rgba(46, 155, 255, 0.35);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg-deep);
+  color: var(--text-main);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
