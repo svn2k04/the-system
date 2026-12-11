@@ -8,6 +8,9 @@
   --text-main: #e6f1ff;
   --text-dim: #7f93b0;
   --border: rgba(46, 155, 255, 0.35);
+
+  --font-title: 'Orbitron', system-ui, sans-serif;
+  --font-body: 'Rajdhani', system-ui, sans-serif;
 }
 
 * {
@@ -24,6 +27,7 @@ body,
 body {
   background: var(--bg-deep);
   color: var(--text-main);
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--font-body);
+  font-size: 18px;
   -webkit-font-smoothing: antialiased;
 }
