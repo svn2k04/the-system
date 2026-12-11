@@ -126,3 +126,29 @@
     transition: none;
   }
 }
+
+.boot-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+  font-family: var(--font-title);
+  letter-spacing: 0.25em;
+  color: var(--accent);
+}
+
+.boot-message p {
+  margin: 0;
+}
+
+.boot-detail {
+  font-family: var(--font-body);
+  font-size: 14px;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}

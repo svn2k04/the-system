@@ -1,0 +1,124 @@
+.awakening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.awk-line {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.25em;
+  color: var(--accent);
+  text-shadow: 0 0 14px var(--accent-glow);
+  opacity: 0;
+  animation: awk-in 0.7s ease-out forwards;
+}
+
+.awk-line-1 {
+  animation-delay: 0.4s;
+}
+
+.awk-line-2 {
+  animation-delay: 1.4s;
+}
+
+.awk-line-3 {
+  animation-delay: 2.4s;
+}
+
+@keyframes awk-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.awk-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  margin-top: 16px;
+  opacity: 0;
+  animation: awk-in 0.7s ease-out 3.4s forwards;
+}
+
+.awk-input {
+  width: 100%;
+  padding: 14px 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-family: var(--font-title);
+  font-size: 18px;
+  letter-spacing: 0.15em;
+  text-align: center;
+  text-transform: uppercase;
+  outline: none;
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.awk-input::placeholder {
+  color: var(--text-dim);
+  opacity: 0.6;
+}
+
+.awk-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 18px var(--accent-glow);
+}
+
+.awk-button {
+  padding: 14px 16px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.35em;
+  cursor: pointer;
+  text-shadow: 0 0 10px var(--accent-glow);
+  box-shadow: 0 0 16px var(--accent-glow);
+  transition:
+    opacity 0.25s ease,
+    transform 0.15s ease,
+    box-shadow 0.25s ease;
+}
+
+.awk-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.awk-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .awk-line,
+  .awk-form {
+    animation: none;
+    opacity: 1;
+  }
+}
