@@ -1,0 +1,98 @@
+.body-panel {
+  margin-bottom: 16px;
+}
+
+.body-note {
+  margin: 0 0 12px !important;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.body-status {
+  margin: 0 0 14px !important;
+  font-size: 13px;
+}
+
+.body-field {
+  margin-bottom: 14px;
+}
+
+.body-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: var(--text-dim);
+}
+
+.body-row {
+  display: flex;
+  gap: 8px;
+}
+
+.body-step {
+  width: 48px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-size: 20px;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.body-step:active {
+  transform: scale(0.94);
+}
+
+.body-input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-family: var(--font-title);
+  font-size: 18px;
+  text-align: center;
+  outline: none;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.body-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+.body-save {
+  width: 100%;
+  padding: 12px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.body-save:active {
+  transform: scale(0.97);
+}
+
+.body-error {
+  margin: 12px 0 0 !important;
+  font-size: 14px;
+  color: #ff6b6b !important;
+}
+
+.body-ok {
+  margin: 12px 0 0 !important;
+  font-size: 14px;
+  color: #5be3a1 !important;
+}

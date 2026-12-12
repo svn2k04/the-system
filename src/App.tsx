@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import './App.css'
 import DevPanel from './dev/DevPanel'
 import Awakening from './screens/Awakening'
+import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
 import Status from './screens/Status'
+import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
 import { useProfileStore } from './store/profileStore'
 
@@ -26,11 +28,13 @@ function App() {
   const load = useProfileStore((state) => state.load)
   const createProfile = useProfileStore((state) => state.createProfile)
   const loadHealth = useHealthStore((state) => state.load)
+  const loadBody = useBodyStore((state) => state.load)
 
   useEffect(() => {
     void load()
     void loadHealth()
-  }, [load, loadHealth])
+    void loadBody()
+  }, [load, loadHealth, loadBody])
 
   if (status === 'loading') {
     return (
@@ -62,6 +66,7 @@ function App() {
     content = (
       <>
         {import.meta.env.DEV && <DevPanel key="dev" />}
+        <BodyPanel key="body" />
         <HealthPanel key="health" />
         <DataPanel key="data" />
       </>
