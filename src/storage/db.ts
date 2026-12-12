@@ -19,9 +19,18 @@ export interface HealthRecord {
   changedAt: number
 }
 
+// Entered by the user in the app. Never hardcode real values in source code.
+export interface BodyRecord {
+  id: number
+  heightCm: number
+  weightKg: number
+  updatedAt: number
+}
+
 export const db = new Dexie('the-system') as Dexie & {
   profile: EntityTable<Profile, 'id'>
   health: EntityTable<HealthRecord, 'id'>
+  body: EntityTable<BodyRecord, 'id'>
 }
 
 // Never edit an existing version. Add a new version with the full table list.
@@ -33,4 +42,11 @@ db.version(1).stores({
 db.version(2).stores({
   profile: 'id',
   health: 'id',
+})
+
+// Version 3: adds the body table. Existing data is kept.
+db.version(3).stores({
+  profile: 'id',
+  health: 'id',
+  body: 'id',
 })
