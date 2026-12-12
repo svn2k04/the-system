@@ -11,8 +11,9 @@ export type MuscleGroup =
 
 // weighted: tracked as weight x reps.
 // bodyweight: tracked as reps, with optional added weight.
+// timed: tracked as seconds held, with optional added weight (planks, hangs, holds).
 // cardio: tracked as minutes.
-export type ExerciseKind = 'weighted' | 'bodyweight' | 'cardio'
+export type ExerciseKind = 'weighted' | 'bodyweight' | 'timed' | 'cardio'
 
 export type Equipment =
   | 'barbell'

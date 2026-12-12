@@ -38,6 +38,6 @@ export const BACK_EXERCISES: Exercise[] = [
   { id: 'scapular-pull-up', name: 'Scapular Pull-Up', group: 'back', kind: 'bodyweight', equipment: 'bodyweight' },
   { id: 'australian-pull-up', name: 'Australian Pull-Up', group: 'back', kind: 'bodyweight', equipment: 'bodyweight' },
   { id: 'hyperextension', name: 'Hyperextension', group: 'back', kind: 'bodyweight', equipment: 'bodyweight' },
-  { id: 'superman', name: 'Superman Hold', group: 'back', kind: 'bodyweight', equipment: 'bodyweight' },
+  { id: 'superman', name: 'Superman Hold', group: 'back', kind: 'timed', equipment: 'bodyweight' },
   { id: 'reverse-snow-angel', name: 'Reverse Snow Angel', group: 'back', kind: 'bodyweight', equipment: 'bodyweight' },
 ]

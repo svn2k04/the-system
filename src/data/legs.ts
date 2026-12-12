@@ -62,4 +62,8 @@ export const LEGS_EXERCISES: Exercise[] = [
   { id: 'nordic-hamstring-curl', name: 'Nordic Hamstring Curl', group: 'legs', kind: 'bodyweight', equipment: 'bodyweight' },
   { id: 'bodyweight-calf-raise', name: 'Bodyweight Calf Raise', group: 'legs', kind: 'bodyweight', equipment: 'bodyweight' },
   { id: 'single-leg-calf-raise', name: 'Single-Leg Calf Raise', group: 'legs', kind: 'bodyweight', equipment: 'bodyweight' },
+  { id: 'wall-sit', name: 'Wall Sit', group: 'legs', kind: 'timed', equipment: 'bodyweight' },
+  { id: 'isometric-split-squat-hold', name: 'Split Squat Hold', group: 'legs', kind: 'timed', equipment: 'bodyweight' },
+  { id: 'glute-bridge-hold', name: 'Glute Bridge Hold', group: 'legs', kind: 'timed', equipment: 'bodyweight' },
+  { id: 'copenhagen-plank', name: 'Copenhagen Plank', group: 'legs', kind: 'timed', equipment: 'bodyweight' },
 ]
