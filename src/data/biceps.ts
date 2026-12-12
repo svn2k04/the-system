@@ -1,0 +1,26 @@
+import type { Exercise } from './exerciseTypes'
+
+export const BICEPS_EXERCISES: Exercise[] = [
+  { id: 'barbell-curl', name: 'Barbell Curl', group: 'biceps', kind: 'weighted', equipment: 'barbell' },
+  { id: 'ez-bar-curl', name: 'EZ-Bar Curl', group: 'biceps', kind: 'weighted', equipment: 'barbell' },
+  { id: 'preacher-curl', name: 'Preacher Curl', group: 'biceps', kind: 'weighted', equipment: 'barbell' },
+  { id: 'spider-curl', name: 'Spider Curl', group: 'biceps', kind: 'weighted', equipment: 'barbell' },
+  { id: 'dumbbell-curl', name: 'Dumbbell Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'alternating-dumbbell-curl', name: 'Alternating Dumbbell Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'hammer-curl', name: 'Hammer Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'incline-dumbbell-curl', name: 'Incline Dumbbell Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'concentration-curl', name: 'Concentration Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'zottman-curl', name: 'Zottman Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'cross-body-hammer-curl', name: 'Cross-Body Hammer Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'dumbbell-preacher-curl', name: 'Dumbbell Preacher Curl', group: 'biceps', kind: 'weighted', equipment: 'dumbbell' },
+  { id: 'cable-curl', name: 'Cable Curl', group: 'biceps', kind: 'weighted', equipment: 'cable' },
+  { id: 'rope-hammer-curl', name: 'Cable Rope Hammer Curl', group: 'biceps', kind: 'weighted', equipment: 'cable' },
+  { id: 'high-cable-curl', name: 'High Cable Curl', group: 'biceps', kind: 'weighted', equipment: 'cable' },
+  { id: 'bayesian-cable-curl', name: 'Bayesian Cable Curl', group: 'biceps', kind: 'weighted', equipment: 'cable' },
+  { id: 'machine-curl', name: 'Machine Preacher Curl', group: 'biceps', kind: 'weighted', equipment: 'machine' },
+  { id: 'band-curl', name: 'Resistance Band Curl', group: 'biceps', kind: 'weighted', equipment: 'band' },
+  { id: 'chin-up', name: 'Chin-Up', group: 'biceps', kind: 'bodyweight', equipment: 'bodyweight' },
+  { id: 'close-grip-chin-up', name: 'Close-Grip Chin-Up', group: 'biceps', kind: 'bodyweight', equipment: 'bodyweight' },
+  { id: 'inverted-row-supinated', name: 'Underhand Inverted Row', group: 'biceps', kind: 'bodyweight', equipment: 'bodyweight' },
+  { id: 'towel-curl', name: 'Towel Curl', group: 'biceps', kind: 'bodyweight', equipment: 'other' },
+]
