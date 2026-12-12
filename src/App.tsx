@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import './App.css'
 import Awakening from './screens/Awakening'
 import DataPanel from './screens/DataPanel'
+import HealthPanel from './screens/HealthPanel'
 import Status from './screens/Status'
+import { useHealthStore } from './store/healthStore'
 import { useProfileStore } from './store/profileStore'
 
 type Tab = 'status' | 'quests' | 'train' | 'mind' | 'more'
@@ -22,10 +24,12 @@ function App() {
   const errorMessage = useProfileStore((state) => state.errorMessage)
   const load = useProfileStore((state) => state.load)
   const createProfile = useProfileStore((state) => state.createProfile)
+  const loadHealth = useHealthStore((state) => state.load)
 
   useEffect(() => {
     void load()
-  }, [load])
+    void loadHealth()
+  }, [load, loadHealth])
 
   if (status === 'loading') {
     return (
@@ -54,7 +58,12 @@ function App() {
   if (tab === 'status' && profile) {
     content = <Status key="status" profile={profile} />
   } else if (tab === 'more') {
-    content = <DataPanel key="more" />
+    content = (
+      <>
+        <HealthPanel key="health" />
+        <DataPanel key="data" />
+      </>
+    )
   } else {
     content = (
       <section className="panel" key={tab}>

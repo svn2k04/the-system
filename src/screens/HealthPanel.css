@@ -1,0 +1,138 @@
+.health-note {
+  margin: 0 0 16px !important;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.health-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.health-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.health-card:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.health-card:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.health-label {
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  color: var(--text-main);
+}
+
+.health-summary {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.health-selected.health-normal {
+  border-color: var(--accent);
+  box-shadow: 0 0 16px var(--accent-glow);
+}
+
+.health-selected.health-normal .health-label {
+  color: var(--accent);
+}
+
+.health-selected.health-restricted {
+  border-color: #ffb347;
+  box-shadow: 0 0 16px rgba(255, 179, 71, 0.4);
+}
+
+.health-selected.health-restricted .health-label {
+  color: #ffb347;
+}
+
+.health-selected.health-recovery {
+  border-color: #5be3a1;
+  box-shadow: 0 0 16px rgba(91, 227, 161, 0.4);
+}
+
+.health-selected.health-recovery .health-label {
+  color: #5be3a1;
+}
+
+.health-since {
+  margin: 14px 0 0 !important;
+  font-size: 13px;
+}
+
+.health-confirm {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.health-confirm-text {
+  margin: 0 0 8px !important;
+  color: var(--text-main) !important;
+  font-size: 16px;
+}
+
+.health-warning {
+  margin: 0 0 12px !important;
+  font-size: 14px;
+  color: #ffb347 !important;
+}
+
+.health-error {
+  margin: 0 0 12px !important;
+  font-size: 14px;
+  color: #ff6b6b !important;
+}
+
+.health-buttons {
+  display: flex;
+  gap: 12px;
+}
+
+.health-button {
+  flex: 1;
+  padding: 12px 8px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.health-button:active {
+  transform: scale(0.96);
+}
+
+.health-button-dim {
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+.health-panel {
+  margin-bottom: 16px;
+}
