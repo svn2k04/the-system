@@ -5,24 +5,45 @@ import {
   backupToText,
   buildBackup,
   parseBackup,
+  readCurrentExtras,
 } from '../storage/backup'
 import type { BackupFile } from '../storage/backup'
 import type { HealthState } from '../storage/db'
 import { getLevelProgress } from '../engine/progression'
+import { useBodyStore } from '../store/bodyStore'
 import { useHealthStore } from '../store/healthStore'
+import { usePlanStore } from '../store/planStore'
 import { useProfileStore } from '../store/profileStore'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
+// What the device holds now. 'unknown' means it could not be read.
+type CurrentExtras = { hasBody: boolean; planExercises: number } | 'unknown'
+
 const MAX_FILE_BYTES = 1000000
+
+// ['a', 'b', 'c'] -> 'a, b and c'
+function joinWords(words: string[]): string {
+  if (words.length <= 1) {
+    return words.join('')
+  }
+  return words.slice(0, -1).join(', ') + ' and ' + words[words.length - 1]
+}
+
+function countExercises(backup: BackupFile): number {
+  return (backup.data.plans ?? []).reduce((total, plan) => total + plan.exerciseIds.length, 0)
+}
 
 function DataPanel() {
   const load = useProfileStore((state) => state.load)
   const loadHealth = useHealthStore((state) => state.load)
+  const loadBody = useBodyStore((state) => state.load)
+  const loadPlans = usePlanStore((state) => state.load)
   const currentHealth = useHealthStore((state) => state.state)
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<Message>(null)
   const [pending, setPending] = useState<BackupFile | null>(null)
+  const [current, setCurrent] = useState<CurrentExtras>('unknown')
 
   async function handleExport() {
     try {
@@ -57,6 +78,11 @@ function DataPanel() {
     try {
       const result = parseBackup(await file.text())
       if (result.ok) {
+        try {
+          setCurrent(await readCurrentExtras())
+        } catch {
+          setCurrent('unknown')
+        }
         setPending(result.backup)
         setMessage(null)
       } else {
@@ -73,8 +99,11 @@ function DataPanel() {
     }
     try {
       await applyBackup(pending)
+      // Reload every store that reads the database.
       await load()
       await loadHealth()
+      await loadBody()
+      await loadPlans()
       setPending(null)
       setMessage({ kind: 'ok', text: 'Backup restored.' })
     } catch (error) {
@@ -115,6 +144,83 @@ function DataPanel() {
     return 'Health: ' + backup.data.health.state.toUpperCase()
   }
 
+  function describeBody(backup: BackupFile): string {
+    const body = backup.data.body
+    if (body === undefined) {
+      return 'Body: unchanged (this older backup has no body data).'
+    }
+    if (body === null) {
+      return 'Body: none in this backup.'
+    }
+    return `Body: ${body.heightCm} cm, ${body.weightKg} kg`
+  }
+
+  function describePlans(backup: BackupFile): string {
+    const plans = backup.data.plans
+    if (plans === undefined) {
+      return 'Plans: unchanged (this older backup has no plans).'
+    }
+    const exercises = countExercises(backup)
+    if (exercises === 0) {
+      return 'Plans: none in this backup.'
+    }
+    const days = plans.filter((plan) => plan.exerciseIds.length > 0).length
+    return `Plans: ${days} ${days === 1 ? 'day' : 'days'}, ${exercises} ${exercises === 1 ? 'exercise' : 'exercises'}.`
+  }
+
+  // Warnings about body data and plans that this import would replace or delete.
+  function extraWarnings(backup: BackupFile): string[] {
+    const touchesBody = backup.data.body !== undefined
+    const touchesPlans = backup.data.plans !== undefined
+    if (!touchesBody && !touchesPlans) {
+      return []
+    }
+    if (current === 'unknown') {
+      return ['Could not check your current body data and plans.']
+    }
+    const warnings: string[] = []
+    if (touchesBody && current.hasBody) {
+      warnings.push(
+        backup.data.body === null
+          ? 'Your saved height and weight will be DELETED (this backup has none).'
+          : 'Your saved height and weight will be replaced.',
+      )
+    }
+    if (touchesPlans && current.planExercises > 0) {
+      const plan = `Your workout plan (${current.planExercises} ${current.planExercises === 1 ? 'exercise' : 'exercises'})`
+      warnings.push(
+        countExercises(backup) === 0
+          ? `${plan} will be DELETED (this backup has none).`
+          : `${plan} will be replaced.`,
+      )
+    }
+    return warnings
+  }
+
+  // Lists exactly what this import replaces and what it leaves alone.
+  function describeReplaced(backup: BackupFile): string {
+    const parts: [string, boolean][] = [
+      ['health', backup.data.health !== undefined],
+      ['body data', backup.data.body !== undefined],
+      ['plans', backup.data.plans !== undefined],
+    ]
+    const replaced = ['profile']
+    const kept: string[] = []
+    for (const [name, included] of parts) {
+      if (included) {
+        replaced.push(name)
+      } else {
+        kept.push(name)
+      }
+    }
+    let text = `Importing replaces: ${replaced.join(', ')}.`
+    if (kept.length > 0) {
+      const list = joinWords(kept)
+      text += ` ${list.charAt(0).toUpperCase() + list.slice(1)} stay as they are.`
+    }
+    return text
+  }
+
   const after = pending ? resultingHealth(pending) : null
 
   return (
@@ -145,13 +251,20 @@ function DataPanel() {
         <div className="data-confirm">
           <p className="data-summary">{describeProfile(pending)}</p>
           <p className="data-summary">{describeHealth(pending)}</p>
+          <p className="data-summary">{describeBody(pending)}</p>
+          <p className="data-summary">{describePlans(pending)}</p>
           {after !== null && after !== currentHealth && (
             <p className="data-warning">
               Your health state will change from {currentHealth.toUpperCase()} to{' '}
               {after.toUpperCase()}.
             </p>
           )}
-          <p className="data-warning">Importing replaces ALL data on this device.</p>
+          {extraWarnings(pending).map((warning) => (
+            <p key={warning} className="data-warning">
+              {warning}
+            </p>
+          ))}
+          <p className="data-warning">{describeReplaced(pending)}</p>
           <div className="data-buttons">
             <button type="button" className="data-button" onClick={() => void handleConfirm()}>
               REPLACE MY DATA

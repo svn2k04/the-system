@@ -1,11 +1,20 @@
 import { db } from './db'
-import type { HealthRecord, HealthState, Profile } from './db'
+import type { BodyRecord, HealthRecord, HealthState, PlanRecord, Profile } from './db'
+import { DAY_GROUPS, MAX_EXERCISES_PER_DAY, dayLabel, isPlanDay } from './planRules'
+import { EXERCISES_BY_ID } from '../data'
+import {
+  MAX_HEIGHT_CM,
+  MAX_WEIGHT_KG,
+  MIN_HEIGHT_CM,
+  MIN_WEIGHT_KG,
+} from '../store/bodyStore'
 
 export const BACKUP_FORMAT = 'the-system-backup'
-export const BACKUP_VERSION = 2
+export const BACKUP_VERSION = 3
 
 const PROFILE_ID = 1
 const HEALTH_ID = 1
+const BODY_ID = 1
 const MAX_NAME_LENGTH = 24
 const MAX_FILE_CHARS = 1000000
 
@@ -18,6 +27,10 @@ export interface BackupFile {
     // undefined = not part of this backup (version 1), so current health is kept.
     // null = the backup had no health record.
     health?: HealthRecord | null
+    // undefined = not part of this backup (versions 1 and 2), so current data is kept.
+    // null / [] = the backup had none, so importing clears it.
+    body?: BodyRecord | null
+    plans?: PlanRecord[]
   }
 }
 
@@ -28,12 +41,22 @@ export type ParseResult =
 export async function buildBackup(): Promise<BackupFile> {
   const profile = await db.profile.get(PROFILE_ID)
   const health = await db.health.get(HEALTH_ID)
+  const body = await db.body.get(BODY_ID)
+  const plans = await db.plans.toArray()
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: Date.now(),
-    data: { profile: profile ?? null, health: health ?? null },
+    data: { profile: profile ?? null, health: health ?? null, body: body ?? null, plans },
   }
+}
+
+// What the device holds right now, so the import screen can warn before replacing it.
+export async function readCurrentExtras(): Promise<{ hasBody: boolean; planExercises: number }> {
+  const body = await db.body.get(BODY_ID)
+  const plans = await db.plans.toArray()
+  const planExercises = plans.reduce((total, plan) => total + plan.exerciseIds.length, 0)
+  return { hasBody: body !== undefined, planExercises }
 }
 
 export function backupToText(backup: BackupFile): string {
@@ -91,6 +114,73 @@ function validateHealth(value: unknown): HealthRecord | string {
     return 'Health change date is not valid.'
   }
   return { id: HEALTH_ID, state: value.state, changedAt: value.changedAt }
+}
+
+function isNumberBetween(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+}
+
+function validateBody(value: unknown): BodyRecord | string {
+  if (!isRecord(value)) {
+    return 'Body data is not valid.'
+  }
+  if (!isNumberBetween(value.heightCm, MIN_HEIGHT_CM, MAX_HEIGHT_CM)) {
+    return 'Height in this backup is not valid.'
+  }
+  if (!isNumberBetween(value.weightKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG)) {
+    return 'Weight in this backup is not valid.'
+  }
+  if (!isCount(value.updatedAt) || value.updatedAt === 0) {
+    return 'Body data date is not valid.'
+  }
+  return {
+    id: BODY_ID,
+    heightCm: value.heightCm,
+    weightKg: value.weightKg,
+    updatedAt: value.updatedAt,
+  }
+}
+
+function validatePlans(value: unknown): PlanRecord[] | string {
+  if (!Array.isArray(value)) {
+    return 'Plans are missing from this backup.'
+  }
+  const seenDays = new Set<string>()
+  const plans: PlanRecord[] = []
+  for (const entry of value) {
+    if (!isRecord(entry) || !isPlanDay(entry.day)) {
+      return 'A plan day in this backup is not valid.'
+    }
+    const day = entry.day
+    const label = dayLabel(day)
+    if (seenDays.has(day)) {
+      return `Plans in this backup list ${label} day twice.`
+    }
+    seenDays.add(day)
+
+    const ids = entry.exerciseIds
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+      return `Plan for ${label} day is not valid.`
+    }
+    if (new Set(ids).size !== ids.length) {
+      return `Plan for ${label} day lists the same exercise twice.`
+    }
+    if (ids.length > MAX_EXERCISES_PER_DAY) {
+      return `Plan for ${label} day has more than ${MAX_EXERCISES_PER_DAY} exercises.`
+    }
+    for (const id of ids) {
+      // Ids unknown to this library are kept: the library may change between app versions.
+      const exercise = EXERCISES_BY_ID.get(id)
+      if (exercise && !DAY_GROUPS[day].includes(exercise.group)) {
+        return `Plan for ${label} day contains ${exercise.name}, which is not allowed there.`
+      }
+    }
+    if (!isCount(entry.updatedAt) || entry.updatedAt === 0) {
+      return `Plan date for ${label} day is not valid.`
+    }
+    plans.push({ day, exerciseIds: [...ids], updatedAt: entry.updatedAt })
+  }
+  return plans
 }
 
 // Checks a backup file's text. Never touches the database.
@@ -160,20 +250,53 @@ export function parseBackup(text: string): ParseResult {
     health = result
   }
 
+  // Version 2 files have no body or plans: leave the current ones untouched,
+  // even if the file happens to contain those fields.
+  if (parsed.version === 2) {
+    return {
+      ok: true,
+      backup: {
+        format: BACKUP_FORMAT,
+        version: parsed.version,
+        exportedAt: parsed.exportedAt,
+        data: { profile, health },
+      },
+    }
+  }
+
+  // Version 3 and above must state body (a record, or null) and plans (a list, may be empty).
+  if (parsed.data.body === undefined) {
+    return { ok: false, error: 'Body data is missing from this backup.' }
+  }
+  let body: BodyRecord | null = null
+  if (parsed.data.body !== null) {
+    const result = validateBody(parsed.data.body)
+    if (typeof result === 'string') {
+      return { ok: false, error: result }
+    }
+    body = result
+  }
+
+  const plans = validatePlans(parsed.data.plans)
+  if (typeof plans === 'string') {
+    return { ok: false, error: plans }
+  }
+
   return {
     ok: true,
     backup: {
       format: BACKUP_FORMAT,
       version: parsed.version,
       exportedAt: parsed.exportedAt,
-      data: { profile, health },
+      data: { profile, health, body, plans },
     },
   }
 }
 
 // Replaces local data with a backup that has already passed parseBackup.
+// One transaction: if anything fails, nothing is written.
 export async function applyBackup(backup: BackupFile): Promise<void> {
-  await db.transaction('rw', db.profile, db.health, async () => {
+  await db.transaction('rw', db.profile, db.health, db.body, db.plans, async () => {
     await db.profile.clear()
     if (backup.data.profile) {
       await db.profile.put(backup.data.profile)
@@ -184,6 +307,17 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
       if (backup.data.health) {
         await db.health.put(backup.data.health)
       }
+    }
+    // Only touch body and plans when the backup includes them (version 3 and above).
+    if (backup.data.body !== undefined) {
+      await db.body.clear()
+      if (backup.data.body) {
+        await db.body.put(backup.data.body)
+      }
+    }
+    if (backup.data.plans !== undefined) {
+      await db.plans.clear()
+      await db.plans.bulkPut(backup.data.plans)
     }
   })
 }
