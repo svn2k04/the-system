@@ -1,0 +1,77 @@
+import { create } from 'zustand'
+import { db } from '../storage/db'
+import type { BodyRecord } from '../storage/db'
+
+type Status = 'loading' | 'ready' | 'error'
+
+const BODY_ID = 1
+
+// Sanity limits to catch typos. These are not medical judgements.
+export const MIN_HEIGHT_CM = 100
+export const MAX_HEIGHT_CM = 250
+export const MIN_WEIGHT_KG = 30
+export const MAX_WEIGHT_KG = 300
+
+interface BodyStoreState {
+  status: Status
+  body: BodyRecord | null // null means the user has not entered anything
+  errorMessage: string | null
+  load: () => Promise<void>
+  save: (heightCm: number, weightKg: number) => Promise<boolean>
+}
+
+export const useBodyStore = create<BodyStoreState>((set) => ({
+  status: 'loading',
+  body: null,
+  errorMessage: null,
+
+  load: async () => {
+    try {
+      const saved = await db.body.get(BODY_ID)
+      set({ status: 'ready', body: saved ?? null, errorMessage: null })
+    } catch (error) {
+      set({
+        status: 'error',
+        body: null,
+        errorMessage: 'Could not read body data: ' + String(error),
+      })
+    }
+  },
+
+  // Returns true if saved. Returns false (and writes nothing) if invalid.
+  save: async (heightCm: number, weightKg: number) => {
+    const height = Math.round(heightCm)
+    const weight = Math.round(weightKg * 10) / 10
+
+    if (!Number.isFinite(height) || height < MIN_HEIGHT_CM || height > MAX_HEIGHT_CM) {
+      set({
+        errorMessage: `Height must be between ${MIN_HEIGHT_CM} and ${MAX_HEIGHT_CM} cm.`,
+      })
+      return false
+    }
+    if (!Number.isFinite(weight) || weight < MIN_WEIGHT_KG || weight > MAX_WEIGHT_KG) {
+      set({
+        errorMessage: `Weight must be between ${MIN_WEIGHT_KG} and ${MAX_WEIGHT_KG} kg.`,
+      })
+      return false
+    }
+
+    const record: BodyRecord = {
+      id: BODY_ID,
+      heightCm: height,
+      weightKg: weight,
+      updatedAt: Date.now(),
+    }
+    try {
+      await db.body.put(record)
+      set({ status: 'ready', body: record, errorMessage: null })
+      return true
+    } catch (error) {
+      set({
+        status: 'error',
+        errorMessage: 'Could not save body data: ' + String(error),
+      })
+      return false
+    }
+  },
+}))
