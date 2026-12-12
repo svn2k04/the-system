@@ -1,0 +1,312 @@
+/* Plan builder (TRAIN tab). Uses the theme variables from index.css. */
+
+.plan-panel {
+  min-width: 0;
+}
+
+.plan-panel h2 {
+  margin-bottom: 12px;
+}
+
+.plan-panel p {
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+}
+
+/* Calm health notice. Information only, never blocks editing. */
+.plan-panel .plan-health {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 179, 71, 0.5);
+  border-left: 3px solid #ffb347;
+  color: #ffcf8a;
+  font-size: 14px;
+}
+
+.plan-panel .plan-msg {
+  margin: 12px 0;
+}
+
+.plan-panel .plan-error {
+  margin: 12px 0;
+  color: #ff6b6b;
+}
+
+.plan-panel .plan-detail {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.plan-panel .plan-count {
+  margin: 14px 0 2px;
+  font-family: var(--font-title);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  color: var(--text-main);
+}
+
+.plan-panel .plan-sub {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Chip rows: only this row scrolls sideways, never the page. */
+.plan-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Room for borders and glow inside the clipped row; the negative margin keeps chips aligned. */
+  padding: 8px 12px;
+  margin: 0 -12px;
+  min-width: 0;
+}
+
+.plan-chips::-webkit-scrollbar {
+  display: none;
+}
+
+/* Day picker only: wraps onto several lines so all 7 days are always visible.
+   It never scrolls or clips, so it needs no edge padding or negative margin. */
+.plan-chips.plan-days {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 0;
+  margin: 8px 0;
+}
+
+/* Chips stretch to fill each line, so the lines look even. */
+.plan-days .plan-chip {
+  flex: 1 1 auto;
+}
+
+.plan-chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition:
+    color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.plan-chip:active {
+  transform: scale(0.95);
+}
+
+.plan-chip-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  text-shadow: 0 0 8px var(--accent-glow);
+}
+
+.plan-chip-count {
+  margin-left: 4px;
+  opacity: 0.7;
+}
+
+.plan-view {
+  animation: plan-fade 0.25s ease-out both;
+}
+
+@keyframes plan-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Lists of exercises (day view and browser). */
+.plan-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plan-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.plan-pos {
+  font-family: var(--font-title);
+  font-size: 14px;
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
+  padding-top: 2px;
+}
+
+.plan-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.plan-name {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.plan-meta {
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+.plan-row-buttons {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+}
+
+/* Buttons */
+.plan-button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+  transition:
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    transform 0.15s ease;
+}
+
+.plan-button:active:not(:disabled) {
+  transform: scale(0.96);
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+.plan-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.plan-button-wide {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.plan-button-remove {
+  border-color: rgba(255, 107, 107, 0.6);
+  color: #ff8a8a;
+}
+
+.plan-button-dim {
+  flex: 0 0 auto;
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+/* Exercise browser */
+.plan-browser-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 6px;
+}
+
+.plan-browser-head .plan-info {
+  flex: 1;
+}
+
+.plan-filter {
+  margin-top: 8px;
+}
+
+.plan-filter-label {
+  display: block;
+  margin-bottom: 4px;
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--text-dim);
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  text-align: left;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.plan-card:active:not(:disabled) {
+  transform: scale(0.98);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 16px var(--accent-glow);
+}
+
+.plan-card:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.plan-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--text-dim);
+  color: var(--text-main);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-view {
+    animation: none;
+  }
+
+  .plan-chip,
+  .plan-button,
+  .plan-card {
+    transition: none;
+  }
+
+  .plan-chip:active,
+  .plan-button:active:not(:disabled),
+  .plan-card:active:not(:disabled) {
+    transform: none;
+  }
+}

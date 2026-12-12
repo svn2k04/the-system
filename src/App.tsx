@@ -5,9 +5,11 @@ import Awakening from './screens/Awakening'
 import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
+import PlanBuilder from './screens/PlanBuilder'
 import Status from './screens/Status'
 import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
+import { usePlanStore } from './store/planStore'
 import { useProfileStore } from './store/profileStore'
 
 type Tab = 'status' | 'quests' | 'train' | 'mind' | 'more'
@@ -29,12 +31,14 @@ function App() {
   const createProfile = useProfileStore((state) => state.createProfile)
   const loadHealth = useHealthStore((state) => state.load)
   const loadBody = useBodyStore((state) => state.load)
+  const loadPlans = usePlanStore((state) => state.load)
 
   useEffect(() => {
     void load()
     void loadHealth()
     void loadBody()
-  }, [load, loadHealth, loadBody])
+    void loadPlans()
+  }, [load, loadHealth, loadBody, loadPlans])
 
   if (status === 'loading') {
     return (
@@ -62,6 +66,8 @@ function App() {
   let content
   if (tab === 'status' && profile) {
     content = <Status key="status" profile={profile} />
+  } else if (tab === 'train') {
+    content = <PlanBuilder key="train" />
   } else if (tab === 'more') {
     content = (
       <>
