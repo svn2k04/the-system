@@ -38,11 +38,27 @@ export interface PlanRecord {
   updatedAt: number
 }
 
+// One logged set. Stores the exercise id only, never a copy of exercise data.
+// Numbers that do not apply to the exercise's kind are null.
+export interface SetRecord {
+  id: number // auto-numbered by the database
+  exerciseId: string
+  loggedAt: number // epoch milliseconds
+  localDate: string // 'YYYY-MM-DD' in the device's local time
+  weightKg: number | null // weighted
+  reps: number | null // weighted, bodyweight
+  addedWeightKg: number | null // bodyweight or timed, optional
+  seconds: number | null // timed
+  minutes: number | null // cardio
+  bodyweightKg: number | null // saved body weight at the moment of logging, or null
+}
+
 export const db = new Dexie('the-system') as Dexie & {
   profile: EntityTable<Profile, 'id'>
   health: EntityTable<HealthRecord, 'id'>
   body: EntityTable<BodyRecord, 'id'>
   plans: EntityTable<PlanRecord, 'day'>
+  sets: EntityTable<SetRecord, 'id'>
 }
 
 // Never edit an existing version. Add a new version with the full table list.
@@ -70,4 +86,16 @@ db.version(4).stores({
   health: 'id',
   body: 'id',
   plans: 'day',
+})
+
+// Version 5: adds the sets table. Existing data is kept.
+// ++id = auto-numbered key. localDate = sets of one day.
+// [exerciseId+loggedAt] = sets of one exercise in time order (also serves "by exerciseId").
+// No upgrade function: the new table starts empty, so nothing needs converting.
+db.version(5).stores({
+  profile: 'id',
+  health: 'id',
+  body: 'id',
+  plans: 'day',
+  sets: '++id, localDate, [exerciseId+loggedAt]',
 })
