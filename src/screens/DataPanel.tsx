@@ -7,7 +7,9 @@ import {
   parseBackup,
 } from '../storage/backup'
 import type { BackupFile } from '../storage/backup'
+import type { HealthState } from '../storage/db'
 import { getLevelProgress } from '../engine/progression'
+import { useHealthStore } from '../store/healthStore'
 import { useProfileStore } from '../store/profileStore'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
@@ -16,6 +18,8 @@ const MAX_FILE_BYTES = 1000000
 
 function DataPanel() {
   const load = useProfileStore((state) => state.load)
+  const loadHealth = useHealthStore((state) => state.load)
+  const currentHealth = useHealthStore((state) => state.state)
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<Message>(null)
   const [pending, setPending] = useState<BackupFile | null>(null)
@@ -70,6 +74,7 @@ function DataPanel() {
     try {
       await applyBackup(pending)
       await load()
+      await loadHealth()
       setPending(null)
       setMessage({ kind: 'ok', text: 'Backup restored.' })
     } catch (error) {
@@ -77,7 +82,19 @@ function DataPanel() {
     }
   }
 
-  function describePending(backup: BackupFile): string {
+  // The health state the user will have after this import.
+  function resultingHealth(backup: BackupFile): HealthState {
+    const health = backup.data.health
+    if (health === undefined) {
+      return currentHealth
+    }
+    if (health === null) {
+      return 'normal'
+    }
+    return health.state
+  }
+
+  function describeProfile(backup: BackupFile): string {
     const profile = backup.data.profile
     if (!profile) {
       return 'This backup contains no profile. Importing will clear your current data.'
@@ -87,6 +104,18 @@ function DataPanel() {
     const date = new Date(backup.exportedAt).toLocaleString()
     return `${profile.hunterName} | Hunter LV ${hunter} | Physical LV ${physical} | Saved ${date}`
   }
+
+  function describeHealth(backup: BackupFile): string {
+    if (backup.data.health === undefined) {
+      return 'Health: unchanged (this older backup has no health data).'
+    }
+    if (backup.data.health === null) {
+      return 'Health: NORMAL (this backup has no state recorded).'
+    }
+    return 'Health: ' + backup.data.health.state.toUpperCase()
+  }
+
+  const after = pending ? resultingHealth(pending) : null
 
   return (
     <section className="panel data-panel">
@@ -114,13 +143,24 @@ function DataPanel() {
 
       {pending && (
         <div className="data-confirm">
-          <p className="data-summary">{describePending(pending)}</p>
+          <p className="data-summary">{describeProfile(pending)}</p>
+          <p className="data-summary">{describeHealth(pending)}</p>
+          {after !== null && after !== currentHealth && (
+            <p className="data-warning">
+              Your health state will change from {currentHealth.toUpperCase()} to{' '}
+              {after.toUpperCase()}.
+            </p>
+          )}
           <p className="data-warning">Importing replaces ALL data on this device.</p>
           <div className="data-buttons">
             <button type="button" className="data-button" onClick={() => void handleConfirm()}>
               REPLACE MY DATA
             </button>
-            <button type="button" className="data-button data-button-dim" onClick={() => setPending(null)}>
+            <button
+              type="button"
+              className="data-button data-button-dim"
+              onClick={() => setPending(null)}
+            >
               CANCEL
             </button>
           </div>
