@@ -1,0 +1,98 @@
+.dev-panel {
+  margin-bottom: 16px;
+}
+
+.dev-banner {
+  margin: 0 0 16px !important;
+  padding: 8px 10px;
+  border: 1px solid #ffb347;
+  font-size: 13px;
+  color: #ffb347 !important;
+}
+
+.dev-title {
+  margin: 0 0 12px;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--text-main);
+}
+
+.dev-label {
+  display: block;
+  margin: 12px 0 6px;
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: var(--text-dim);
+}
+
+.dev-slider {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.dev-jumps {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.dev-jump {
+  flex: 1;
+  padding: 10px 4px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.dev-jump:active {
+  transform: scale(0.95);
+}
+
+.dev-result {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.dev-line {
+  margin: 0 0 6px !important;
+  color: var(--text-main) !important;
+  font-size: 15px;
+}
+
+.dev-bar {
+  height: 10px;
+  margin: 10px 0 12px;
+  background: rgba(46, 155, 255, 0.1);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.dev-fill {
+  height: 100%;
+  width: var(--fill);
+  background: linear-gradient(90deg, rgba(46, 155, 255, 0.5), var(--accent));
+  box-shadow: 0 0 12px var(--accent-glow);
+  transition: width 0.35s ease;
+}
+
+.dev-check {
+  margin: 0 !important;
+  font-size: 13px;
+}
+
+.dev-pass {
+  color: #5be3a1 !important;
+}
+
+.dev-fail {
+  color: #ff6b6b !important;
+}

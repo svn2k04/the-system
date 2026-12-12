@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import DevPanel from './dev/DevPanel'
 import Awakening from './screens/Awakening'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
@@ -60,6 +61,7 @@ function App() {
   } else if (tab === 'more') {
     content = (
       <>
+        {import.meta.env.DEV && <DevPanel key="dev" />}
         <HealthPanel key="health" />
         <DataPanel key="data" />
       </>
