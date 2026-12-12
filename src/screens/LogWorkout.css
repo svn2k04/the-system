@@ -1,0 +1,434 @@
+/* TRAIN tab: PLAN / LOG switch and the workout logging screen.
+   Uses the theme variables from index.css. Own class names, independent of PlanBuilder.css. */
+
+/* PLAN / LOG switch */
+.train-switch {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.train-switch-button {
+  flex: 1;
+  min-height: 48px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.25em;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  transition:
+    color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.train-switch-button:active {
+  transform: scale(0.97);
+}
+
+.train-switch-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
+  box-shadow: inset 0 0 16px var(--accent-glow);
+}
+
+/* Panel text */
+.log-panel h2 {
+  margin-bottom: 12px;
+}
+
+.log-panel p {
+  font-size: 15px;
+  line-height: 1.4;
+  letter-spacing: 0.05em;
+}
+
+.log-panel .log-health {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 179, 71, 0.5);
+  border-left: 3px solid #ffb347;
+  color: #ffcf8a;
+  font-size: 14px;
+}
+
+.log-panel .log-msg {
+  margin: 10px 0;
+}
+
+.log-panel .log-error {
+  margin: 10px 0;
+  color: #ff6b6b;
+}
+
+.log-panel .log-success {
+  margin: 10px 0;
+  color: #5be3a1;
+}
+
+.log-panel .log-detail {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.log-problem {
+  margin: 10px 0;
+}
+
+/* Day picker: wraps, never scrolls, so the glow is never clipped. */
+.log-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.log-days .log-chip {
+  flex: 1 1 auto;
+}
+
+.log-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition:
+    color 0.25s ease,
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.log-chip:active {
+  transform: scale(0.95);
+}
+
+.log-chip-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  text-shadow: 0 0 8px var(--accent-glow);
+}
+
+.log-view {
+  animation: log-fade 0.25s ease-out both;
+}
+
+@keyframes log-fade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Exercise list */
+.log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  text-align: left;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.log-card:active:not(:disabled) {
+  transform: scale(0.98);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 16px var(--accent-glow);
+}
+
+.log-card:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.log-name {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.log-meta,
+.log-label {
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+/* Set form */
+.log-form-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.log-form-title {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.log-stepper {
+  margin: 12px 0;
+}
+
+.log-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.log-stepper-row {
+  display: flex;
+  gap: 8px;
+}
+
+.log-step-button {
+  flex: 0 0 56px;
+  min-height: 52px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-size: 22px;
+  cursor: pointer;
+  transition:
+    box-shadow 0.25s ease,
+    transform 0.15s ease;
+}
+
+.log-step-button:active {
+  transform: scale(0.94);
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+.log-step-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 8px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-family: var(--font-title);
+  font-size: 20px; /* 16px or more: no iPhone zoom */
+  text-align: center;
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.log-step-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.log-steps {
+  margin: 4px 0 12px;
+}
+
+.log-steps-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.log-steps-row .log-chip {
+  flex: 1 1 auto;
+}
+
+/* Buttons */
+.log-button {
+  min-height: 44px;
+  padding: 0 14px;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+  transition:
+    box-shadow 0.25s ease,
+    opacity 0.25s ease,
+    transform 0.15s ease;
+}
+
+.log-button:active:not(:disabled) {
+  transform: scale(0.96);
+  box-shadow: 0 0 14px var(--accent-glow);
+}
+
+.log-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.log-button-wide {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.log-button-dim {
+  border-color: var(--border);
+  color: var(--text-dim);
+}
+
+.log-save {
+  min-height: 52px;
+  font-size: 13px;
+  letter-spacing: 0.25em;
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+/* Logged sets */
+.log-heading {
+  margin: 18px 0 8px;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+
+.log-sets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-set {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+}
+
+.log-set-pos {
+  font-family: var(--font-title);
+  font-size: 12px;
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
+}
+
+.log-set-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.log-set-time {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+
+.log-delete {
+  grid-column: 1 / -1;
+  min-height: 44px;
+  background: transparent;
+  border: 1px solid rgba(255, 107, 107, 0.5);
+  color: #ff8a8a;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.15s ease;
+}
+
+.log-delete:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.log-delete:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.log-delete-armed {
+  background: #ff6b6b;
+  border-color: #ff6b6b;
+  color: var(--bg-deep);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log-view {
+    animation: none;
+  }
+
+  .train-switch-button,
+  .log-chip,
+  .log-card,
+  .log-step-button,
+  .log-step-input,
+  .log-button,
+  .log-delete {
+    transition: none;
+  }
+
+  .train-switch-button:active,
+  .log-chip:active,
+  .log-card:active:not(:disabled),
+  .log-step-button:active,
+  .log-button:active:not(:disabled),
+  .log-delete:active:not(:disabled) {
+    transform: none;
+  }
+}

@@ -5,8 +5,8 @@ import Awakening from './screens/Awakening'
 import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
-import PlanBuilder from './screens/PlanBuilder'
 import Status from './screens/Status'
+import Train from './screens/Train'
 import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
 import { usePlanStore } from './store/planStore'
@@ -67,7 +67,7 @@ function App() {
   if (tab === 'status' && profile) {
     content = <Status key="status" profile={profile} />
   } else if (tab === 'train') {
-    content = <PlanBuilder key="train" />
+    content = <Train key="train" />
   } else if (tab === 'more') {
     content = (
       <>
