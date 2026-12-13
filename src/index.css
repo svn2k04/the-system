@@ -3,11 +3,21 @@
 :root {
   --bg-deep: #02040a;
   --bg-panel: #070d1a;
+  /* Rank E defaults. The app replaces these per rank (src/theme/rankTheme.ts,
+     colours listed in src/data/rankThemes.ts). */
   --accent: #2e9bff;
+  --accent-rgb: 46, 155, 255;
+  --accent-soft: rgba(46, 155, 255, 0.5);
   --accent-glow: rgba(46, 155, 255, 0.45);
   --text-main: #e6f1ff;
   --text-dim: #7f93b0;
   --border: rgba(46, 155, 255, 0.35);
+  /* Trim colour (gold for the top ranks); rank E uses its accent.
+     --aura-text, --aura-box and --panel-corners have NO default on purpose:
+     the CSS falls back to "nothing" for ranks that don't have them. */
+  --trim: #2e9bff;
+  --trim-rgb: 46, 155, 255;
+  --trim-line-alpha: 0.35;
 
   --font-title: 'Orbitron', system-ui, sans-serif;
   --font-body: 'Rajdhani', system-ui, sans-serif;
@@ -30,4 +40,23 @@ body {
   font-family: var(--font-body);
   font-size: 18px;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Errors are recognised by shape, not only colour (top ranks are red too). */
+.body-error,
+.data-error,
+.health-error,
+.log-error,
+.plan-error {
+  border-left: 3px solid currentColor;
+  padding-left: 10px;
+}
+
+.body-error::before,
+.data-error::before,
+.health-error::before,
+.log-error::before,
+.plan-error::before {
+  content: '! ';
+  font-weight: 700;
 }

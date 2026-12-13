@@ -31,7 +31,7 @@
 }
 
 .update-button:active {
-  background: rgba(46, 155, 255, 0.15);
+  background: rgba(var(--accent-rgb), 0.15);
 }
 
 @keyframes update-in {

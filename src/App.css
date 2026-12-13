@@ -48,8 +48,8 @@
   font-size: 16px;
   letter-spacing: 0.35em;
   color: var(--accent);
-  text-shadow: 0 0 14px var(--accent-glow);
-  border-bottom: 1px solid var(--border);
+  text-shadow: 0 0 14px var(--accent-glow) var(--aura-text,);
+  border-bottom: 1px solid rgba(var(--trim-rgb), var(--trim-line-alpha));
 }
 
 .shell-content {
@@ -62,10 +62,18 @@
 
 .panel {
   padding: 20px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
+  background-color: var(--bg-panel);
+  /* Trim lines on the two cut corners: only for ranks with a trim colour
+     (--panel-corners is set by src/theme/rankTheme.ts), otherwise none. */
+  background-image: var(--panel-corners, none);
+  background-size: 16px 16px;
+  background-position: top right, bottom left;
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  /* Gold border only for ranks that set --panel-border (MONARCH). */
+  border: 1px solid var(--panel-border, var(--border));
   clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
-  box-shadow: inset 0 0 24px rgba(46, 155, 255, 0.08);
+  box-shadow: inset 0 0 24px rgba(var(--accent-rgb), 0.08);
   animation: panel-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
@@ -175,10 +183,10 @@
 .tab.active {
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent-glow);
-  background: rgba(46, 155, 255, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
   box-shadow:
-    inset 0 0 0 1px var(--border),
-    0 0 12px -4px var(--accent-glow);
+    inset 0 0 0 1px var(--tab-edge, var(--border)),
+    0 0 12px -4px var(--accent-glow) var(--aura-box,);
 }
 
 @media (prefers-reduced-motion: reduce) {

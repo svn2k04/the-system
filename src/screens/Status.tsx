@@ -3,6 +3,7 @@ import './Status.css'
 import type { Profile } from '../storage/db'
 import { getHunterRank, getLevelProgress } from '../engine/progression'
 import type { LevelProgress } from '../engine/progression'
+import { getRankTheme } from '../data/rankThemes'
 
 interface StatusProps {
   profile: Profile
@@ -36,7 +37,7 @@ function Status({ profile }: StatusProps) {
         <h2>HUNTER LEVEL</h2>
         <div className="status-row">
           <span className="status-level">LV {hunter.level}</span>
-          <span className="status-rank">RANK {rank}</span>
+          <span className="status-rank">RANK {getRankTheme(rank).name}</span>
         </div>
         <XpBar progress={hunter} />
         <p className="status-xp">{xpText(hunter)}</p>

@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import './App.css'
+import type { RankId } from './data/rankThemes'
 import DevPanel from './dev/DevPanel'
+import { getHunterRank, getLevelProgress } from './engine/progression'
 import UpdateBanner from './pwa/UpdateBanner'
 import AppInfo from './screens/AppInfo'
 import ViewportDebug from './screens/ViewportDebug'
@@ -14,6 +16,7 @@ import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
 import { usePlanStore } from './store/planStore'
 import { useProfileStore } from './store/profileStore'
+import { applyRankTheme, useRankPreview } from './theme/rankTheme'
 
 type Tab = 'status' | 'quests' | 'train' | 'mind' | 'more'
 
@@ -42,6 +45,18 @@ function App() {
     void loadBody()
     void loadPlans()
   }, [load, loadHealth, loadBody, loadPlans])
+
+  // Rank colour theme. Real rank from the same maths as Status; the
+  // dev-only preview (memory only, never saved) is ignored in production.
+  const previewRank = useRankPreview((state) => state.previewRank)
+  const realRank: RankId = profile
+    ? getHunterRank(getLevelProgress(profile.hunterXp).level)
+    : 'E'
+  const activeRank = import.meta.env.DEV && previewRank ? previewRank : realRank
+
+  useLayoutEffect(() => {
+    applyRankTheme(activeRank)
+  }, [activeRank])
 
   if (status === 'loading') {
     return (
