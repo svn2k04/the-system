@@ -1,81 +1,152 @@
 # PROJECT_STATE.md: THE SYSTEM
 
-Last updated: after backup version 3 (body data and plans).
+Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
 
-## Legend
-- IMPLEMENTED = code exists.
-- TESTED = the developer confirmed it works.
+## Status labels
+- IMPLEMENTED = code exists and passes npm.cmd run build and npx.cmd eslint .
+- TESTED BY USER = the developer confirmed it works (on the installed iPhone app unless noted).
 - PENDING = not done yet.
 
 ## Environment
-- Windows laptop, VS Code, Node.js, npm (use npm.cmd and npx.cmd because PowerShell blocks npm.ps1).
-- Vite 8.4.2, npm 11.21.3, React + TypeScript + ESLint.
-- Project folder: Desktop\THE-SYSTEM (do NOT create another React project).
-- Git 2.56.1. Branch main. Git email is a GitHub noreply address.
-- Dev server: npm.cmd run dev (leave it running in its own terminal). Compile check: npm.cmd run build.
-- Claude Code (Pro plan) is installed in VS Code. Keep it on Manual or Plan mode. It reads CLAUDE.md. It must not run git, install packages or edit outside the files named in each task.
+- Windows laptop, VS Code, PowerShell. Always use npm.cmd and npx.cmd (PowerShell blocks npm.ps1).
+- Node 26, npm 11. Vite 8.4.2, React 19, TypeScript 6, ESLint 10, Zustand 5, Dexie 4.4.
+- Project folder: Desktop\THE-SYSTEM. Never create a second React project.
+- Dev server: npm.cmd run dev, then http://localhost:5173/the-system/
+- Production check: npm.cmd run build, then npm.cmd run preview, then http://localhost:4173/the-system/
+- Claude Code in VS Code: plan first, manual approval of every edit, no git commands, no package installs unless approved.
 
 ## Hosting
-- GitHub account svn2k04, repository the-system (public, still empty). The account is flagged (git push sign-in fails). 2FA is on. A reinstatement ticket was submitted and confirmed. No reply. Nothing has been pushed. All commits are local only.
-- DECISION: do not wait for GitHub. Use Cloudflare Pages with Direct Upload (build locally, upload the dist folder, no GitHub needed). Free plan, pages.dev address. Re-check Cloudflare's terms when deploying.
-- The address is permanent because iPhone data is tied to it. Choose the project name carefully, once, before storing real data.
+- LIVE: GitHub Pages at https://svn2k04.github.io/the-system/ (public repository, branch main).
+- Deploy: .github/workflows/deploy.yml runs on every push to main and by hand (Actions tab, Run workflow).
+  - Build job: Node 26, npm ci (exact package-lock.json), ESLint, npm run build, a check that sw.js, manifest, icons and index.html exist, then upload dist.
+  - Deploy job: GitHub Pages. One deploy at a time; a running deploy is never cancelled.
+  - Official actions only: checkout v6, setup-node v7, configure-pages v5, upload-pages-artifact v4, deploy-pages v4.
+- GitHub settings: Pages source = GitHub Actions. The github-pages environment deploys only from main.
+- The address is permanent: iPhone data is tied to it. Never rename the repository, never change Vite's base ('/the-system/') and never rename sw.js.
+- Fallback host: Cloudflare Pages Direct Upload (upload dist, no GitHub needed). Recovery path if the address ever has to change: EXPORT BACKUP in the old app, deploy to the new address, install it, IMPORT BACKUP.
+- Every site under svn2k04.github.io shares one browser origin. Keep this the only Pages site on that account.
 
-## Rules
-- Free only. No paid APIs, no AI, no ads, no tracking.
-- All personal data stays on the device. Never put private, medical, financial, photo or personal data (including names) in source code or in this file. The repository will be public.
-- No copyrighted Solo Leveling artwork. The hunter figure is an ORIGINAL SVG silhouette that evolves with rank (to build later, previewed through Developer Mode).
-- Medical restrictions override physical quests, streaks and penalties. Never assume medical clearance from a date.
-- SAFETY RULE: anything that generates or logs physical work must treat anything other than a successfully loaded health state ('ready') AND state 'normal' as "no physical quests". Editing a plan is allowed in every health state.
-- No XP deduction. Missed quests affect stats and unprotected streaks only.
-- Encrypted backup (AES-GCM, PBKDF2 or similar, random salt, unique IV) before serious use.
-- Database changes: add a new Dexie version that repeats every table. Never edit an old version.
-- Developer Mode uses isolated test data and is hidden in production (import.meta.env.DEV).
-- No fake data. New profiles start at 0 XP.
-- One small task at a time. Check the tab name before pasting. After a long paste press Ctrl+End and check the last line.
-- Test backup files contain personal data: save them in Downloads, never in the project, and delete them afterwards.
+## Tech overview
+- Vite + React + TypeScript, mobile-first offline PWA, one user, one iPhone. All data stays on the device.
+- Database: Dexie (IndexedDB) 'the-system', VERSION 5.
+  - v1 profile, v2 health, v3 body, v4 plans (key 'day'), v5 sets ('++id, localDate, [exerciseId+loggedAt]').
+  - Rule: never edit an old version. A new version repeats every table and adds an upgrade step.
+- Backup: format 'the-system-backup' VERSION 4. It covers every table: profile, health, body, plans, sets.
+  - The whole file is validated before anything is written, then applied in one transaction.
+  - Files from versions 1 to 3 still import and leave the tables they lack untouched.
+  - Size limit: one shared constant, 20,000,000 characters. Sets are written one compact line each, which fits about 100,000 sets.
+  - Restored sets keep their ids, and new sets always get higher ids.
+- Service worker: hand-written (pwa/sw-template.js). No PWA plugin.
+  - The build (vite.config.ts) writes dist/sw.js with a version code made from the contents of all files, plus the list of every built file.
+  - Cache-first: the whole app works offline after the first load. Page addresses fall back to index.html. It matches cached files with ignoreVary.
+  - It never touches IndexedDB, and it is off on the dev server.
+- Updates:
+  - When the app opens or returns to the foreground, the browser checks for a new sw.js and downloads the new version in the background.
+  - A calm banner then says "A new version is ready. Restart to update". Nothing changes until RESTART is tapped, or until the app is fully closed and reopened.
+  - Data is never touched by an update.
+- Version line at the bottom of MORE: "THE SYSTEM v0.1.0 · built <date time>" (build-time constants).
+- Icons: an original blue hexagon with an angular S, generated by scripts/make-icons.mjs (Node built-ins only).
 
 ## Architecture (src/)
-- App.tsx: loads profile, health and body; shows LOADING, SYSTEM ERROR, Awakening or the shell with tabs STATUS, QUESTS, TRAIN, MIND, MORE. MORE shows DevPanel (dev only), BodyPanel, HealthPanel, DataPanel.
-- screens/: Awakening, Status, BodyPanel, HealthPanel, DataPanel (each with CSS).
-- dev/DevPanel: XP and level simulator with no database (dev server only).
-- storage/db.ts: Dexie database 'the-system', version 4. Tables: profile, health, body, plans (version 1 profile; 2 adds health; 3 adds body; 4 adds plans).
-- storage/backup.ts: backup format 'the-system-backup', VERSION 3 (profile, health, body, plans). Version 1 and 2 files import and leave missing tables untouched. Whole file validated before any write.
-- storage/planRules.ts: plan days, DAY_GROUPS, max 30 exercises per day, checks.
-- store/: profileStore, healthStore, bodyStore (height 100-250 cm, weight 30-300 kg), planStore (edits queue, refuses if not loaded).
-- engine/progression.ts: PROVISIONAL. XP for level L = 100 x (L-1)^2, max 100. Hunter rank E/D/C/B/A from level (10/25/40/60).
-- data/: exercise library, 278 exercises across chest, biceps, triceps, shoulders, back, legs, forearms, abs, cardio. Kinds: weighted, bodyweight, timed, cardio. index.ts exports ALL_EXERCISES, EXERCISES_BY_ID, getExercisesByGroup and checks duplicate ids (throws in dev, logs in production).
-- Packages: react, zustand, dexie, @fontsource/orbitron, @fontsource/rajdhani.
+- main.tsx: imports screens/viewportProbe first, renders App, registers the service worker (production only).
+- App.tsx: loads the profile, health, body and plan stores.
+  - It shows a dark loading screen (text appears only after 2 s), SYSTEM ERROR, Awakening, or the shell.
+  - The shell has the header, update banner, hidden viewport readout, content, and a floating tab dock: STATUS, QUESTS, TRAIN, MIND, MORE.
+- screens/:
+  - Awakening, Status
+  - Train (PLAN/LOG switch), PlanBuilder, LogWorkout
+  - BodyPanel, HealthPanel, DataPanel (export/import), AppInfo (version line)
+  - ViewportDebug and viewportProbe (hidden diagnostics)
+- store/:
+  - profileStore, healthStore, bodyStore (height 100-250 cm, weight 30-300 kg)
+  - planStore (edit queue, refuses edits if not loaded)
+  - logStore (logSet checks the health state inside the database transaction; open lists refresh after each write)
+- storage/: db.ts, backup.ts, planRules.ts (six plan days, max 30 exercises per day), logRules.ts (limits per exercise kind, local date).
+- engine/progression.ts: PROVISIONAL. XP for level L = 100 x (L-1)^2, max level 100. Rank E/D/C/B/A from level 10/25/40/60.
+- data/: exercise library, 278 exercises.
+  - Groups: chest, biceps, triceps, shoulders, back, legs, forearms, abs, cardio.
+  - Kinds: weighted, bodyweight, timed, cardio.
+  - index.ts checks for duplicate ids (throws in dev, logs in production).
+- pwa/: registerSW.ts (update detection, RESTART), UpdateBanner.
+- dev/DevPanel: XP and level simulator, dev server only, no database.
 
-## Design decisions
-- Health states chosen only by the user: Normal, Restricted, Recovery. Restricted and Recovery pause physical quests and freeze streaks and penalties; mental and study quests are lightened.
-- Hunter ladder (to build): E, D, C, B, A, S, then NATIONAL and MONARCH (generic names kept in one list). Level cap to rise to 200. Thresholds provisional.
-- Rank = the lower of the level-based rank and the physical-gate rank. XP alone never reaches the top. Physical gates apply from Rank E.
-- Physical strength is judged against bodyweight on the day, male reference standards, using Epley 1RM = weight x (1 + reps/30) with a rep cap. Bench ratios (x bodyweight, approximate): Beginner 0.67, Novice 0.92, Intermediate 1.23, Advanced 1.58, Elite 1.96. Squat intermediate about 1.6, deadlift about 1.9. Other lifts: find reliable sources and show the developer first. Never invent standards.
-- Every exercise has its own level and gives a small, capped contribution to the overall physical rank, with diminishing returns per muscle group. Label each: published standard, estimated from a related lift, or personal progress (own improvement, lower cap).
-- Training plan: six muscle days in any order (chest, biceps, triceps, shoulders, back, legs). Forearms, abs and 30 minutes of cardio are done daily on gym days. The user builds plans from the library, can add, remove and swap exercises, and everything is tracked. Minimal typing.
-- Start weak bodyweight moves low; levels rise as the user improves.
+## Rules
+- Free only. No paid APIs, no AI features, no ads, no analytics or trackers.
+- All personal data stays on the device. Never put private, medical, financial, body, photo or personal data (including names) in source code or in this file. The repository is public.
+- No copyrighted artwork or lore. The hunter figure will be an ORIGINAL SVG silhouette.
+- Health state (Normal, Restricted, Recovery) is chosen only by the user, never by date or timer.
+  - Restricted and Recovery pause physical quests and freeze streaks and penalties. Mental and study quests are lightened.
+  - Anything that generates or logs physical work must treat anything other than a successfully loaded health state AND 'normal' as "no physical work".
+  - The app gives no medical advice.
+- No XP is ever deducted. Missed quests affect stats and unprotected streaks only.
+- Developer Mode uses isolated test data and is hidden in production (import.meta.env.DEV).
+- No fake data. New profiles start at 0 XP.
+- Test backup files contain personal data: keep them in Downloads, never in the project, and delete them afterwards. .gitignore blocks *backup*.json.
+- LAYOUT HARD RULE: no transform, filter, will-change, perspective, contain or clip-path on .tab-bar or ANY ancestor of it (html, body, #root, .shell).
+  - Any of these makes the fixed dock stick to the page instead of the screen.
+  - Centre the dock with left/right plus margin-inline: auto, never with transform.
+  - The boot animation runs only on .shell-header and .shell-content, with fill-mode backwards.
 
-## Tested by the developer
-- Dev server, Git, local repository, dark theme, fonts, tab shell, animations.
-- Awakening, profile persistence, Status Window at Level 1.
+## TESTED BY USER (installed iPhone app unless noted)
+Earlier phases (desktop):
+- Dev server, Git, dark theme, fonts, tab shell, animations.
+- Awakening, profile persistence, Status window at level 1.
 - Health panel: three states, confirmation, persistence.
 - Body panel: save, range checks, persistence.
-- Database migrations 1 to 2 to 3 to 4 keep existing data.
+- Database migrations 1 to 4 keep existing data.
 - Developer Mode XP simulator and rank boundaries.
 - Exercise library loads (278) and the duplicate-id alarm fires.
-- Plan store: add, remove, swap, group and duplicate rules, unknown ids, 30 limit, refusal when not loaded, persistence after reload.
-- Backup version 3: export, round trip, old version 2 file leaves body and plans untouched, seven bad files rejected, unknown exercise ids kept, bad file through the screen changes nothing.
+- Plan store rules and persistence.
+- Backup version 3: export, round trip, older files, seven bad files rejected, a bad file through the screen changes nothing.
+- Double-tap protection on set logging (desktop).
 
-## Implemented, not tested
-- Error screens for storage failure; planStore error path when the database cannot be read.
-- A database failure partway through an import (Dexie should cancel the transaction).
+Installed iPhone app (GitHub Pages):
+- Hosting and Add to Home Screen install.
+- Update banner flow: RESTART applies the new version, and the data is unchanged.
+- Offline use in airplane mode.
+- Floating glass dock: spacing between tabs and the rounded focus ring.
+- Dock anchoring. The dock sat about 62pt (the top safe area) too high on short pages until the first scroll.
+  - Fix: inside @media (display-mode: standalone) and (pointer: coarse), .shell gets min-height: calc(100lvh + 1px). Every page is then scrollable and iOS places the fixed dock correctly.
+- Dark from the first paint: an inline <style> in index.html (html, body background #02040a; color-scheme: dark) plus <meta name="color-scheme" content="dark">.
+- Delayed LOADING text: a normal launch shows a plain dark screen. The text appears only if loading takes longer than 2 s. Errors still show at once.
+
+## IMPLEMENTED, not yet confirmed by the user
+- Database version 5 (sets) with logStore and the health safety rule inside the transaction.
+- Plan builder screen (TRAIN, PLAN).
+- Logging screen (TRAIN, LOG): steppers, USE LAST SET, delete with confirmation.
+- Backup version 4 (sets included, 20,000,000-character limit, "Working..." state).
+- UNTESTED: export backup from the installed iPhone app.
+- Error screens for storage failure; a database failure partway through an import (Dexie should cancel the transaction).
 - XP bar fill animation and levels above 1 in the real Status screen.
 
-## Pending
-- GitHub push (blocked). Cloudflare Pages deployment, PWA install and offline (Phase 3).
-- NEXT: plan builder screen (browse by muscle group and kind, add, swap, remove), then set logging with steppers (weighted: weight and reps; bodyweight: reps and optional weight; timed: seconds; cardio: minutes), then the strength-level engine, one verified exercise at a time.
-- Encrypted backup.
-- Rank ladder to NATIONAL and MONARCH, level cap 200, rank colour themes, the original SVG silhouette, rank-up effects.
-- Physical rank gates and milestones; define the top-rank gate with the developer.
-- Quest engine (daily, weekly, monthly, emergency, hidden, boss), achievements and titles, adaptive difficulty, sleep, study, finance, analytics, optional private photos.
-- Rename hunter; plain black screen instead of the LOADING flash.
+## Hidden viewport diagnostic readout
+- What: a small monospace readout under the header showing innerHeight, visualViewport, clientHeight, screen height, the real safe-area insets, the dock's position, and OK / OFF by N.
+  - It records a 'start' line before React loads, a 'dock-first' line, and the last 8 events.
+- On/off: tap the version line at the bottom of MORE 5 times within 3 seconds. The same gesture hides it.
+- Storage: one localStorage key, 'the-system-debug' = '1', so it survives relaunches. Nothing else is stored, and it shows only screen numbers.
+- When off it registers no listeners and renders nothing.
+- Removable later: delete src/screens/viewportProbe.ts, ViewportDebug.tsx and ViewportDebug.css. Then remove one import line in main.tsx, two lines in App.tsx, and the tap counter in AppInfo.tsx.
+
+## Parked (known, harmless or optional)
+- Console: a fetch error for the bare sw.js URL. Harmless.
+- Dev server only: a manifest error with the base path doubled. Harmless in production.
+- Build-time label: on GitHub it is UTC time with no label. Small fix later: use UTC in vite.config.ts and add "UTC".
+- Icon: the angular S looks like a 5. Could sharpen the corners in scripts/make-icons.mjs and favicon.svg.
+- Optional: screenshots in the manifest (richer install sheet on some platforms).
+- Startup image (apple-touch-startup-image, 1206 x 2622 for a 402 x 874 @3x iPhone): only if a launch flash returns.
+  - iOS reads it only when the app is added to the Home Screen, and removing the app DELETES its data.
+  - So: EXPORT BACKUP first. Note that export on the iPhone is still untested.
+- Swipe between tabs (feature idea).
+
+## Roadmap (agreed order)
+1. Visuals and feel: rank colour themes, sound, the original shadow-hunter SVG silhouette that evolves with rank, rank-up effects.
+2. Core gameplay:
+   - Strength-level engine: Epley 1RM = weight x (1 + reps/30) with a rep cap, compared with bodyweight on the day, using reference strength standards chosen by the developer.
+     - Bench press ratios: Beginner 0.67, Novice 0.92, Intermediate 1.23, Advanced 1.58, Elite 1.96. Squat intermediate about 1.6, deadlift about 1.9.
+     - Other lifts: reliable sources shown to the developer first; never invented.
+     - Each exercise is labelled: published standard, estimated from a related lift, or personal progress.
+   - XP rules.
+   - Hunter ladder E, D, C, B, A, S, NATIONAL, MONARCH (names in one list), level cap 200, physical rank gates from Rank E.
+   - Quest engine: daily, weekly, monthly, emergency, hidden, boss.
+3. Encrypted backup (AES-GCM, PBKDF2 or similar, random salt, unique IV) BEFORE real personal use.
+4. Everything else: achievements and titles, adaptive difficulty, sleep, study, finance, analytics, optional private photos, renaming the hunter, removing the viewport readout, and the parked items above.
