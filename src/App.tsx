@@ -45,8 +45,8 @@ function App() {
 
   if (status === 'loading') {
     return (
-      <div className="boot-message">
-        <p>LOADING...</p>
+      <div className="boot-message" role="status" aria-label="Loading">
+        <p className="boot-loading">LOADING...</p>
       </div>
     )
   }

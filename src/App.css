@@ -213,6 +213,21 @@
   margin: 0;
 }
 
+/* Normally loading takes a split second: show nothing. Only if it takes over
+   2 s does the text appear, so a stuck start-up is not a silent black screen. */
+.boot-loading {
+  animation: boot-loading-reveal 0.01s linear 2s backwards;
+}
+
+@keyframes boot-loading-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .boot-detail {
   font-family: var(--font-body);
   font-size: 14px;
