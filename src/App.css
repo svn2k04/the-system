@@ -5,7 +5,15 @@
   min-height: 100dvh;
   max-width: 520px;
   margin: 0 auto;
-  animation: boot 0.8s ease-out both;
+}
+
+/* Boot flash on the shell's children, not on .shell itself: a filter on an
+   ancestor would make the fixed tab bar stick to the page instead of the
+   screen. 'backwards' leaves no filter behind once the animation ends. */
+.shell-header,
+.shell-content,
+.tab-bar {
+  animation: boot 0.8s ease-out backwards;
 }
 
 @keyframes boot {
@@ -36,7 +44,9 @@
 .shell-content {
   flex: 1;
   padding: 20px;
-  padding-bottom: 96px;
+  /* Room for the fixed tab bar (about 46px + safe area) plus a gap, so the
+     last item can always scroll fully above it. */
+  padding-bottom: calc(72px + env(safe-area-inset-bottom));
 }
 
 .panel {
@@ -45,7 +55,7 @@
   border: 1px solid var(--border);
   clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
   box-shadow: inset 0 0 24px rgba(46, 155, 255, 0.08);
-  animation: panel-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: panel-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 @keyframes panel-in {
@@ -79,18 +89,30 @@
 .tab-bar {
   position: fixed;
   bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  width: 100%;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   max-width: 520px;
-  background: var(--bg-deep);
+  z-index: 10;
+  display: flex;
+  /* Glass: content scrolls underneath, blurred. */
+  background: rgba(2, 4, 10, 0.72);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* Browsers without backdrop-filter: a nearly solid bar instead. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tab-bar {
+    background: rgba(2, 4, 10, 0.96);
+  }
+}
+
 .tab {
   flex: 1;
+  min-height: 44px;
   padding: 16px 4px;
   background: none;
   border: none;
@@ -119,7 +141,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell,
+  .shell-header,
+  .shell-content,
+  .tab-bar,
   .panel {
     animation: none;
   }
