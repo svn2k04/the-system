@@ -36,8 +36,12 @@
   font-size: 16px;
   letter-spacing: 0.35em;
   white-space: nowrap;
-  color: var(--accent);
-  text-shadow: 0 0 14px var(--accent-glow) var(--aura-text,);
+  color: var(--text-main);
+  /* White core (sharp edges) with a tight rank-coloured glow, then the
+     rank's extra aura (from rank C; gold layer on MONARCH). */
+  text-shadow:
+    0 0 2px rgba(var(--accent-rgb), 0.6),
+    0 0 8px rgba(var(--accent-rgb), 0.25) var(--aura-text,);
 }
 
 .sys-title-text {
@@ -110,7 +114,7 @@
   height: 2px;
   margin: var(--header-gap) auto 0;
   border-radius: 1px;
-  background: rgba(var(--accent-rgb), 0.18);
+  background: rgba(var(--accent-rgb), 0.3);
 }
 
 .sys-xp-fill {
@@ -120,7 +124,7 @@
   height: 100%;
   border-radius: 1px;
   background: linear-gradient(90deg, var(--accent-soft), var(--accent));
-  box-shadow: 0 0 6px var(--accent-glow);
+  box-shadow: 0 0 3px var(--accent-glow);
 }
 
 .sys-xp-fill::after {
@@ -133,6 +137,6 @@
   border-radius: 2px;
   background: var(--accent);
   box-shadow:
-    0 0 4px var(--accent),
-    0 0 10px var(--accent-glow);
+    0 0 3px var(--accent),
+    0 0 6px var(--accent-glow);
 }
