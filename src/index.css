@@ -45,6 +45,37 @@ body,
   min-height: 100%;
 }
 
+/* An app, not a web page: no text selection on click-and-hold or drag, and
+   no iOS long-press magnifier/callout. Typing fields are switched back on
+   below. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Typing fields stay fully selectable and editable (old Safari can refuse
+   to focus or edit an input inside a user-select: none ancestor). */
+input,
+textarea,
+select,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Error details and the diagnostics readout stay selectable, so they can be
+   copied. (The version line .app-info stays NOT selectable: 5-tap target.) */
+.boot-detail,
+.log-detail,
+.plan-detail,
+.data-msg.data-error,
+.vp-debug {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 body {
   background: var(--bg-deep);
   color: var(--text-main);
