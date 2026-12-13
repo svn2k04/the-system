@@ -7,6 +7,8 @@ import {
   getLevelProgress,
   xpRequiredForLevel,
 } from '../engine/progression'
+import { RANK_THEMES, getRankTheme } from '../data/rankThemes'
+import { useRankPreview } from '../theme/rankTheme'
 
 const RANK_JUMPS = [
   { label: 'E', level: 1 },
@@ -20,6 +22,9 @@ const RANK_JUMPS = [
 function DevPanel() {
   const [level, setLevel] = useState(1)
   const [percent, setPercent] = useState(0)
+  const previewRank = useRankPreview((state) => state.previewRank)
+  const setPreview = useRankPreview((state) => state.setPreview)
+  const clearPreview = useRankPreview((state) => state.clearPreview)
 
   const start = xpRequiredForLevel(level)
   const span = level >= MAX_LEVEL ? 0 : xpRequiredForLevel(level + 1) - start
@@ -50,6 +55,7 @@ function DevPanel() {
         min={1}
         max={MAX_LEVEL}
         value={level}
+        style={{ '--slider-fill': (level - 1) / (MAX_LEVEL - 1) } as CSSProperties}
         onChange={(event) => setLevel(Number(event.target.value))}
       />
 
@@ -63,6 +69,7 @@ function DevPanel() {
         min={0}
         max={99}
         value={percent}
+        style={{ '--slider-fill': percent / 99 } as CSSProperties}
         onChange={(event) => setPercent(Number(event.target.value))}
       />
 
@@ -97,6 +104,29 @@ function DevPanel() {
         <p className={matches ? 'dev-check dev-pass' : 'dev-check dev-fail'}>
           {matches ? 'CHECK PASSED: engine level matches slider' : 'CHECK FAILED: engine level differs from slider'}
         </p>
+      </div>
+
+      <h3 className="dev-title">RANK THEME PREVIEW</h3>
+      <p className="dev-line">
+        {previewRank
+          ? `PREVIEWING: ${getRankTheme(previewRank).name} (not your real rank)`
+          : 'SHOWING YOUR REAL RANK'}
+      </p>
+      <div className="dev-jumps">
+        {RANK_THEMES.map((theme) => (
+          <button
+            key={theme.id}
+            type="button"
+            className="dev-jump"
+            aria-pressed={previewRank === theme.id}
+            onClick={() => setPreview(theme.id)}
+          >
+            {theme.name}
+          </button>
+        ))}
+        <button type="button" className="dev-jump" onClick={clearPreview}>
+          REAL RANK
+        </button>
       </div>
     </section>
   )

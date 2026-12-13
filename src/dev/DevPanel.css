@@ -28,13 +28,106 @@
   color: var(--text-dim);
 }
 
+/* Custom range slider that follows the rank theme (the native one turns
+   white in darker ranks). --slider-fill (0 to 1) is set from the value in
+   DevPanel.tsx. The frame is an inset shadow, not a border, so the track's
+   inner height is exactly --track-h and the handle sits fully inside it. */
 .dev-slider {
+  --track-h: 20px;
+  --thumb-w: 26px;
+  --thumb-h: var(--track-h); /* full height: flush with the track */
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
   width: 100%;
-  accent-color: var(--accent);
+  height: var(--track-h);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
 }
 
+.dev-slider::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: var(--track-h);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background:
+    linear-gradient(
+        90deg,
+        var(--slider-fill-from, var(--accent-soft)),
+        var(--slider-fill-to, var(--accent))
+      )
+      0 0 /
+      calc(var(--thumb-w) / 2 + var(--slider-fill, 0) * (100% - var(--thumb-w))) 100% no-repeat,
+    rgba(var(--accent-rgb), 0.1);
+}
+
+.dev-slider::-moz-range-track {
+  box-sizing: border-box;
+  height: var(--track-h);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background:
+    linear-gradient(
+        90deg,
+        var(--slider-fill-from, var(--accent-soft)),
+        var(--slider-fill-to, var(--accent))
+      )
+      0 0 /
+      calc(var(--thumb-w) / 2 + var(--slider-fill, 0) * (100% - var(--thumb-w))) 100% no-repeat,
+    rgba(var(--accent-rgb), 0.1);
+}
+
+.dev-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--thumb-w);
+  height: var(--thumb-h);
+  /* WebKit puts the handle at the top of the track: centre it. */
+  margin-top: calc((var(--track-h) - var(--thumb-h)) / 2);
+  border: none;
+  /* Same radius and height as the track: flush in its rounded ends. The
+     handle repeats the track's 1px inset frame so the frame looks
+     continuous; dark inner side edges separate it from the fill. Colour
+     (--slider-handle) is set per rank in src/theme/rankTheme.ts. */
+  border-radius: 6px;
+  background: var(--slider-handle, var(--accent));
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 2px 0 0 rgba(2, 4, 10, 0.5),
+    inset -2px 0 0 rgba(2, 4, 10, 0.5),
+    0 0 8px var(--slider-handle-glow, var(--accent-glow));
+}
+
+.dev-slider::-moz-range-thumb {
+  width: var(--thumb-w);
+  height: var(--thumb-h);
+  border: none;
+  border-radius: 6px;
+  background: var(--slider-handle, var(--accent));
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    inset 2px 0 0 rgba(2, 4, 10, 0.5),
+    inset -2px 0 0 rgba(2, 4, 10, 0.5),
+    0 0 8px var(--slider-handle-glow, var(--accent-glow));
+}
+
+/* Keyboard focus ring in the rank colour; none on mouse or touch. */
+.dev-slider:focus {
+  outline: none;
+}
+
+.dev-slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* Rows of buttons wrap onto more lines on narrow screens, so the page never
+   scrolls sideways (which would push the dock off-screen). */
 .dev-jumps {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
@@ -71,7 +164,7 @@
 .dev-bar {
   height: 10px;
   margin: 10px 0 12px;
-  background: rgba(46, 155, 255, 0.1);
+  background: rgba(var(--accent-rgb), 0.1);
   border: 1px solid var(--border);
   overflow: hidden;
 }
@@ -79,7 +172,7 @@
 .dev-fill {
   height: 100%;
   width: var(--fill);
-  background: linear-gradient(90deg, rgba(46, 155, 255, 0.5), var(--accent));
+  background: linear-gradient(90deg, var(--accent-soft), var(--accent));
   box-shadow: 0 0 12px var(--accent-glow);
   transition: width 0.35s ease;
 }
