@@ -9,10 +9,11 @@
 
 /* Boot flash on the shell's children, not on .shell itself: a filter on an
    ancestor would make the fixed tab bar stick to the page instead of the
-   screen. 'backwards' leaves no filter behind once the animation ends. */
+   screen. 'backwards' leaves no filter behind once the animation ends.
+   The dock (.tab-bar) is deliberately NOT animated: animating it next to its
+   backdrop-filter is suspected of causing ghost/misplaced docks on iOS. */
 .shell-header,
-.shell-content,
-.tab-bar {
+.shell-content {
   animation: boot 0.8s ease-out backwards;
 }
 
