@@ -42,7 +42,12 @@ import {
   computeStats,
   disciplineStat,
   enduranceStat,
+  isLockedStat,
+  STAT_INFO,
+  STAT_ORDER,
   statsLabel,
+  statsSummary,
+  statValueText,
   strengthStat,
   sumCardioMinutes,
 } from '../engine/stats'
@@ -1046,6 +1051,43 @@ export function runEngineSelfCheck(): CheckReport {
     'Stats: Strength 16 of 100, Endurance 31 of 100, Discipline 20 of 100; Vitality locked, Focus locked, Wisdom locked',
     statsLabel(stats72),
   )
+
+  // 75. STAT_INFO is complete for every stat in STAT_ORDER.
+  text(
+    '75. STAT_INFO complete (short, name, explain, locked flag)',
+    'str,end,dis,vit,foc,wis',
+    STAT_ORDER.filter(({ id }) => {
+      const info = STAT_INFO[id]
+      return (
+        info.short.length > 0 &&
+        info.name.length > 0 &&
+        info.explain.length > 0 &&
+        typeof info.locked === 'boolean'
+      )
+    })
+      .map(({ id }) => id)
+      .join(','),
+  )
+
+  // 76. The locked list comes from STAT_INFO, and isLockedStat agrees for every id.
+  text(
+    '76. STAT_INFO locked ids',
+    'vit,foc,wis',
+    STAT_ORDER.filter(({ id }) => STAT_INFO[id].locked).map(({ id }) => id).join(','),
+  )
+  text(
+    '76. isLockedStat agrees with STAT_INFO',
+    'true',
+    String(STAT_ORDER.every(({ id }) => isLockedStat(id) === STAT_INFO[id].locked)),
+  )
+
+  // 77 and 78. List value text and the closed-section summary (case 72's stats).
+  text(
+    '77. statValueText',
+    '16/100, 31/100, 20/100, LOCKED, LOCKED, LOCKED',
+    stats72.map(statValueText).join(', '),
+  )
+  text('78. statsSummary', 'STR 16 · END 31 · DIS 20', statsSummary(stats72))
 
   const passed = results.filter((r) => r.pass).length
   return { results, passed, total: results.length }

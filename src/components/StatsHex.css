@@ -4,8 +4,18 @@
    ancestors. */
 
 .stats-hex {
-  width: 96px;
   flex: 0 0 auto;
+}
+
+/* Mini (Hunter card): shape only, the viewBox is cropped to the hexagon. */
+.stats-hex-mini {
+  width: 64px;
+}
+
+/* Full (STATS panel): 2px per SVG unit at 200px, never wider than the panel. */
+.stats-hex-full {
+  width: min(200px, 100%);
+  margin-inline: auto;
 }
 
 .stats-hex svg {
@@ -37,16 +47,27 @@
   animation: stats-in var(--anim-panel) var(--anim-ease) both;
 }
 
+/* Full variant only. Sizes are SVG units: 5.5 = 11px, 6.5 = 13px at 200px. */
 .stats-label {
   font-family: var(--font-title);
   font-weight: 500;
-  font-size: 9px; /* SVG units: the box is 100 wide, so about 8.6px at 96px */
+  font-size: 5.5px;
   letter-spacing: 0.06em;
   fill: var(--text-main);
 }
 
-/* Locked stats: dim label and a short dash at the outer ring, no value. */
-.stats-label-locked {
+.stats-value {
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 6.5px;
+  letter-spacing: 0.06em;
+  fill: var(--accent);
+}
+
+/* Locked stats: dim name, a dim "—" instead of a value, and a short dash at
+   the outer ring. */
+.stats-label-locked,
+.stats-value-locked {
   fill: var(--text-dim);
   opacity: 0.55;
 }

@@ -70,6 +70,26 @@ function topGapOf(element: HTMLElement): number {
   return pinnedHeaderOffset() + (parseFloat(getComputedStyle(element).scrollMarginTop) || 0)
 }
 
+// After an open: where (px from the screen top) the section's top should land,
+// or null for "do not scroll". `top` and `bottom` are the section's edges on
+// screen once fully open. The band runs from topGap (below the pinned header)
+// to bottomLimit (scroll-margin-bottom above the screen bottom: clear of the
+// dock, with a small gap).
+//   1. header already at or above topGap: do not scroll
+//   2. the opened section already ends above bottomLimit: do not scroll
+//   3. it fits in the band: scroll the minimum, its bottom lands at bottomLimit
+//   4. too tall: its header lands at topGap
+function landingTop(element: HTMLElement, top: number, bottom: number): number | null {
+  const topGap = topGapOf(element)
+  const bottomLimit =
+    window.innerHeight - (parseFloat(getComputedStyle(element).scrollMarginBottom) || 0)
+  if (top <= topGap || bottom <= bottomLimit) {
+    return null
+  }
+  const finalHeight = bottom - top
+  return finalHeight <= bottomLimit - topGap ? bottomLimit - finalHeight : topGap
+}
+
 // CSS 'ease' = cubic-bezier(0.25, 0.1, 0.25, 1), so the scroll moves exactly
 // like the height. KEEP IN SYNC with the 'ease' of .collapsible-body in Collapsible.css.
 function cssEase(t: number): number {
@@ -102,10 +122,10 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 // One glide at a time on the whole page: the newest open takes over.
 let stopActiveGlide: (() => void) | null = null
 
-// Scrolls so `root`'s top ends `topGap` below the screen top, in step with
+// Scrolls so `root`'s top ends `landTop` px below the screen top, in step with
 // its own section growing by `growBy` px over `ms`. Never fights the user:
 // any touch, wheel, pointer press, scroll key or outside scroll stops it.
-function glideWithGrowth(root: HTMLElement, topGap: number, growBy: number, ms: number): () => void {
+function glideWithGrowth(root: HTMLElement, landTop: number, growBy: number, ms: number): () => void {
   stopActiveGlide?.()
   const page = document.documentElement
   const startY = window.scrollY
@@ -144,7 +164,7 @@ function glideWithGrowth(root: HTMLElement, topGap: number, growBy: number, ms: 
     }
     const progress = Math.min(1, (now - startTime) / ms)
     // The header's place on the page, read each frame (a section above may move too).
-    const target = Math.min(maxY, window.scrollY + root.getBoundingClientRect().top - topGap)
+    const target = Math.min(maxY, window.scrollY + root.getBoundingClientRect().top - landTop)
     const y = startY + (target - startY) * cssEase(progress)
     window.scrollTo(0, y)
     lastSet = window.scrollY // where the browser actually put the page (it may hold back while the page grows)
@@ -224,8 +244,8 @@ function Collapsible({
     return () => cancelAnimationFrame(frame)
   }, [open, expanded])
 
-  // GLIDE: a user OPEN brings the header near the top WHILE the section grows
-  // (same duration and easing), so opening reads as one motion.
+  // GLIDE: a user OPEN scrolls ONLY WHEN NEEDED, WHILE the section grows (same
+  // duration and easing), so opening reads as one motion. See landingTop.
   useEffect(() => {
     if (!open || !expanded || !scrollOnOpenRef.current) {
       return
@@ -241,20 +261,15 @@ function Collapsible({
       return // instant (reduced motion or 0s): the SCROLL effect jumps after settling
     }
     scrollOnOpenRef.current = false
-    const style = getComputedStyle(root)
-    const topGap = topGapOf(root)
-    const bottomLimit = window.innerHeight - (parseFloat(style.scrollMarginBottom) || 0)
     const rect = root.getBoundingClientRect()
     // .collapsible-inner clips while opening, so its scrollHeight is the full
     // content height: what the section will still grow by is that minus now.
     const growBy = Math.max(0, inner.scrollHeight - body.getBoundingClientRect().height)
-    if (rect.top <= topGap) {
-      return // already at or above the target: do not move
+    const landTop = landingTop(root, rect.top, rect.bottom + growBy)
+    if (landTop === null) {
+      return
     }
-    if (rect.bottom + growBy <= bottomLimit) {
-      return // the whole opened section will fit above the dock: do not move
-    }
-    return glideWithGrowth(root, topGap, growBy, ms)
+    return glideWithGrowth(root, landTop, growBy, ms)
   }, [open, expanded])
 
   // SETTLE: when the height transition ends; a timeout as fallback; at once if 0 s.
@@ -283,7 +298,7 @@ function Collapsible({
 
   // SCROLL: instant opens only (reduced motion or --anim-collapse 0s): GLIDE
   // handles animated ones. After the open has settled (the page has its final
-  // height), bring the section near the top. Gaps come from the CSS scroll-margins.
+  // height), scroll ONLY WHEN NEEDED, by the same rule (landingTop).
   useEffect(() => {
     if (!settled || !open || !scrollOnOpenRef.current) {
       return
@@ -294,19 +309,14 @@ function Collapsible({
       if (!element) {
         return
       }
-      const style = getComputedStyle(element)
-      const topLimit = topGapOf(element)
-      const bottomLimit = window.innerHeight - (parseFloat(style.scrollMarginBottom) || 0)
       const rect = element.getBoundingClientRect()
-      if (rect.top <= topLimit) {
-        return // already at or above the target: do not move
-      }
-      if (rect.bottom <= bottomLimit) {
-        return // the whole section already fits above the dock: do not move
+      const landTop = landingTop(element, rect.top, rect.bottom)
+      if (landTop === null) {
+        return
       }
       // If the page is too short, the browser scrolls as far as it can.
-      element.scrollIntoView({
-        block: 'start',
+      window.scrollBy({
+        top: rect.top - landTop,
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       })
     })

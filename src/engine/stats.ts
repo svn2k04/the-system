@@ -35,17 +35,33 @@ export interface StatsInput {
   trainingDays: number // distinct days with a logged set (award ledger)
 }
 
-// Clockwise from the top. The three locked stats sit together (bottom-left).
-export const STAT_ORDER: readonly { id: StatId; short: string; name: string }[] = [
-  { id: 'str', short: 'STR', name: 'Strength' },
-  { id: 'end', short: 'END', name: 'Endurance' },
-  { id: 'dis', short: 'DIS', name: 'Discipline' },
-  { id: 'vit', short: 'VIT', name: 'Vitality' }, // locked: needs the sleep log (batch 4)
-  { id: 'foc', short: 'FOC', name: 'Focus' }, // locked: needs meditation and mood (batch 4)
-  { id: 'wis', short: 'WIS', name: 'Wisdom' }, // locked: needs study (v2)
-]
+export interface StatInfo {
+  short: string
+  name: string
+  explain: string // one plain line: what raises it, or what unlocks it
+  locked: boolean // no data source yet
+}
 
-const LOCKED: ReadonlySet<StatId> = new Set<StatId>(['vit', 'foc', 'wis'])
+// THE single source for every stat's names, explanation and locked flag.
+export const STAT_INFO: Readonly<Record<StatId, StatInfo>> = {
+  str: { short: 'STR', name: 'Strength', explain: 'Average of your push, pull and legs ratings', locked: false },
+  end: { short: 'END', name: 'Endurance', explain: 'Total cardio minutes', locked: false },
+  dis: { short: 'DIS', name: 'Discipline', explain: 'Days you showed up', locked: false },
+  vit: { short: 'VIT', name: 'Vitality', explain: 'Unlocks with the sleep log (batch 4)', locked: true },
+  foc: { short: 'FOC', name: 'Focus', explain: 'Unlocks with meditation and mood (batch 4)', locked: true },
+  wis: { short: 'WIS', name: 'Wisdom', explain: 'Unlocks with study (v2)', locked: true },
+}
+
+// Clockwise from the top. The three locked stats sit together (bottom-left).
+const ORDER: readonly StatId[] = ['str', 'end', 'dis', 'vit', 'foc', 'wis']
+
+export const STAT_ORDER: readonly { id: StatId; short: string; name: string }[] = ORDER.map((id) => ({
+  id,
+  short: STAT_INFO[id].short,
+  name: STAT_INFO[id].name,
+}))
+
+const LOCKED: ReadonlySet<StatId> = new Set<StatId>(ORDER.filter((id) => STAT_INFO[id].locked))
 
 // True for stats with no data source yet (shown dim, never with a number).
 export function isLockedStat(id: StatId): boolean {
@@ -107,4 +123,17 @@ export function statsLabel(stats: readonly StatValue[]): string {
   const open = stats.filter((s) => !s.locked).map((s) => `${s.name} ${s.value} of ${STAT_MAX}`)
   const locked = stats.filter((s) => s.locked).map((s) => `${s.name} locked`)
   return `Stats: ${open.join(', ')}${locked.length > 0 ? '; ' + locked.join(', ') : ''}`
+}
+
+// One stat's value for the STATS list: "16/100", or "LOCKED" (never a number).
+export function statValueText(stat: StatValue): string {
+  return stat.locked ? 'LOCKED' : `${stat.value}/${STAT_MAX}`
+}
+
+// Closed STATS section summary, unlocked stats only: "STR 16 · END 31 · DIS 20".
+export function statsSummary(stats: readonly StatValue[]): string {
+  return stats
+    .filter((s) => !s.locked)
+    .map((s) => `${s.short} ${s.value}`)
+    .join(' · ')
 }

@@ -25,7 +25,7 @@ import { formatRating, ratingTierName } from '../engine/strengthSummary'
 import type { OtherExerciseLine } from '../engine/strengthSummary'
 import { useStrengthStore } from '../store/strengthStore'
 import { readStatsTotals, readTodayHunterXp } from '../store/logStore'
-import { computeStats } from '../engine/stats'
+import { STAT_INFO, STAT_ORDER, computeStats, statValueText, statsSummary } from '../engine/stats'
 import StatsHex from '../components/StatsHex'
 import { useRankPreview } from '../theme/rankTheme'
 import Collapsible from '../components/Collapsible'
@@ -292,7 +292,7 @@ function Status({ profile }: StatusProps) {
         <div className="hunter-top">
           <div className="hunter-main">
             <div className="hunter-block">
-              <StatsHex stats={stats} />
+              <StatsHex stats={stats} variant="mini" />
               {/* "LV" + numeral as one block; data-digits lets the CSS shrink
                   the numeral so it fits beside the hex (wide layout only). */}
               <span className="hunter-lvblock">
@@ -353,6 +353,34 @@ function Status({ profile }: StatusProps) {
             </dd>
           </div>
         </dl>
+        </Collapsible>
+      </section>
+
+      {/* STATS: the same `stats` as the card (no second calculation). The big
+          hex is aria-hidden; the list below carries the stats as real text. */}
+      <section className="panel status-panel">
+        <Collapsible
+          id="status.stats"
+          title="STATS"
+          headingLevel={2}
+          defaultOpen
+          summary={stats ? statsSummary(stats) : 'CHECKING…'}
+        >
+          <StatsHex stats={stats} variant="full" />
+          <ul className="stats-list">
+            {STAT_ORDER.map(({ id }, i) => {
+              const info = STAT_INFO[id]
+              return (
+                <li key={id} className={info.locked ? 'stats-row stats-row-locked' : 'stats-row'}>
+                  <span className="stats-row-head">
+                    <span className="stats-row-name">{info.name.toUpperCase()}</span>
+                    <span className="stats-row-value">{stats ? statValueText(stats[i]) : '…'}</span>
+                  </span>
+                  <span className="stats-row-explain">{info.explain}</span>
+                </li>
+              )
+            })}
+          </ul>
         </Collapsible>
       </section>
 
