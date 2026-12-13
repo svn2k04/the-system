@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import './DataPanel.css'
 import {
+  MAX_BACKUP_SIZE,
   applyBackup,
   backupToText,
   buildBackup,
@@ -12,15 +13,14 @@ import type { HealthState } from '../storage/db'
 import { getLevelProgress } from '../engine/progression'
 import { useBodyStore } from '../store/bodyStore'
 import { useHealthStore } from '../store/healthStore'
+import { useLogStore } from '../store/logStore'
 import { usePlanStore } from '../store/planStore'
 import { useProfileStore } from '../store/profileStore'
 
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
 // What the device holds now. 'unknown' means it could not be read.
-type CurrentExtras = { hasBody: boolean; planExercises: number } | 'unknown'
-
-const MAX_FILE_BYTES = 1000000
+type CurrentExtras = { hasBody: boolean; planExercises: number; setCount: number } | 'unknown'
 
 // ['a', 'b', 'c'] -> 'a, b and c'
 function joinWords(words: string[]): string {
@@ -44,8 +44,11 @@ function DataPanel() {
   const [message, setMessage] = useState<Message>(null)
   const [pending, setPending] = useState<BackupFile | null>(null)
   const [current, setCurrent] = useState<CurrentExtras>('unknown')
+  const [working, setWorking] = useState(false)
 
   async function handleExport() {
+    setWorking(true)
+    setMessage(null)
     try {
       const backup = await buildBackup()
       const blob = new Blob([backupToText(backup)], { type: 'application/json' })
@@ -61,6 +64,8 @@ function DataPanel() {
       setMessage({ kind: 'ok', text: 'Backup file created. Keep it somewhere safe.' })
     } catch (error) {
       setMessage({ kind: 'error', text: 'Export failed: ' + String(error) })
+    } finally {
+      setWorking(false)
     }
   }
 
@@ -71,10 +76,12 @@ function DataPanel() {
     if (!file) {
       return
     }
-    if (file.size > MAX_FILE_BYTES) {
+    if (file.size > MAX_BACKUP_SIZE) {
       setMessage({ kind: 'error', text: 'File is too large to be a backup.' })
       return
     }
+    setWorking(true)
+    setMessage(null)
     try {
       const result = parseBackup(await file.text())
       if (result.ok) {
@@ -90,13 +97,17 @@ function DataPanel() {
       }
     } catch (error) {
       setMessage({ kind: 'error', text: 'Could not read the file: ' + String(error) })
+    } finally {
+      setWorking(false)
     }
   }
 
   async function handleConfirm() {
-    if (!pending) {
+    if (!pending || working) {
       return
     }
+    setWorking(true)
+    setMessage(null)
     try {
       await applyBackup(pending)
       // Reload every store that reads the database.
@@ -104,10 +115,20 @@ function DataPanel() {
       await loadHealth()
       await loadBody()
       await loadPlans()
+      // The log store keeps only small open lists: reload the ones that are open.
+      const log = useLogStore.getState()
+      if (log.today !== null) {
+        await log.loadToday()
+      }
+      if (log.history !== null) {
+        await log.loadForExercise(log.history.exerciseId)
+      }
       setPending(null)
       setMessage({ kind: 'ok', text: 'Backup restored.' })
     } catch (error) {
       setMessage({ kind: 'error', text: 'Import failed: ' + String(error) })
+    } finally {
+      setWorking(false)
     }
   }
 
@@ -168,15 +189,27 @@ function DataPanel() {
     return `Plans: ${days} ${days === 1 ? 'day' : 'days'}, ${exercises} ${exercises === 1 ? 'exercise' : 'exercises'}.`
   }
 
-  // Warnings about body data and plans that this import would replace or delete.
+  function describeSets(backup: BackupFile): string {
+    const sets = backup.data.sets
+    if (sets === undefined) {
+      return 'Sets: unchanged (this older backup has no sets).'
+    }
+    if (sets.length === 0) {
+      return 'Sets: none in this backup.'
+    }
+    return `Sets: ${sets.length.toLocaleString()} logged.`
+  }
+
+  // Warnings about body data, plans and logged sets that this import would replace or delete.
   function extraWarnings(backup: BackupFile): string[] {
     const touchesBody = backup.data.body !== undefined
     const touchesPlans = backup.data.plans !== undefined
-    if (!touchesBody && !touchesPlans) {
+    const touchesSets = backup.data.sets !== undefined
+    if (!touchesBody && !touchesPlans && !touchesSets) {
       return []
     }
     if (current === 'unknown') {
-      return ['Could not check your current body data and plans.']
+      return ['Could not check your current body data, plans and logged sets.']
     }
     const warnings: string[] = []
     if (touchesBody && current.hasBody) {
@@ -194,6 +227,15 @@ function DataPanel() {
           : `${plan} will be replaced.`,
       )
     }
+    if (touchesSets && current.setCount > 0) {
+      const count = current.setCount
+      const yours = `Your ${count.toLocaleString()} logged ${count === 1 ? 'set' : 'sets'}`
+      warnings.push(
+        backup.data.sets?.length === 0
+          ? `${yours} will be DELETED (this backup has none).`
+          : `${yours} will be replaced.`,
+      )
+    }
     return warnings
   }
 
@@ -203,6 +245,7 @@ function DataPanel() {
       ['health', backup.data.health !== undefined],
       ['body data', backup.data.body !== undefined],
       ['plans', backup.data.plans !== undefined],
+      ['logged sets', backup.data.sets !== undefined],
     ]
     const replaced = ['profile']
     const kept: string[] = []
@@ -231,10 +274,20 @@ function DataPanel() {
       </p>
 
       <div className="data-buttons">
-        <button type="button" className="data-button" onClick={() => void handleExport()}>
+        <button
+          type="button"
+          className="data-button"
+          disabled={working}
+          onClick={() => void handleExport()}
+        >
           EXPORT BACKUP
         </button>
-        <button type="button" className="data-button" onClick={() => fileInput.current?.click()}>
+        <button
+          type="button"
+          className="data-button"
+          disabled={working}
+          onClick={() => fileInput.current?.click()}
+        >
           IMPORT BACKUP
         </button>
       </div>
@@ -253,6 +306,7 @@ function DataPanel() {
           <p className="data-summary">{describeHealth(pending)}</p>
           <p className="data-summary">{describeBody(pending)}</p>
           <p className="data-summary">{describePlans(pending)}</p>
+          <p className="data-summary">{describeSets(pending)}</p>
           {after !== null && after !== currentHealth && (
             <p className="data-warning">
               Your health state will change from {currentHealth.toUpperCase()} to{' '}
@@ -266,12 +320,18 @@ function DataPanel() {
           ))}
           <p className="data-warning">{describeReplaced(pending)}</p>
           <div className="data-buttons">
-            <button type="button" className="data-button" onClick={() => void handleConfirm()}>
+            <button
+              type="button"
+              className="data-button"
+              disabled={working}
+              onClick={() => void handleConfirm()}
+            >
               REPLACE MY DATA
             </button>
             <button
               type="button"
               className="data-button data-button-dim"
+              disabled={working}
               onClick={() => setPending(null)}
             >
               CANCEL
@@ -279,6 +339,8 @@ function DataPanel() {
           </div>
         </div>
       )}
+
+      {working && <p className="data-msg">Working...</p>}
 
       {message && (
         <p className={message.kind === 'ok' ? 'data-msg data-ok' : 'data-msg data-error'}>

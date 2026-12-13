@@ -1,7 +1,17 @@
 import { db } from './db'
-import type { BodyRecord, HealthRecord, HealthState, PlanRecord, Profile } from './db'
+import type {
+  BodyRecord,
+  HealthRecord,
+  HealthState,
+  PlanRecord,
+  Profile,
+  SetRecord,
+} from './db'
+import { checkValuesForKind, toLocalDate } from './logRules'
+import type { SetValues } from './logRules'
 import { DAY_GROUPS, MAX_EXERCISES_PER_DAY, dayLabel, isPlanDay } from './planRules'
 import { EXERCISES_BY_ID } from '../data'
+import type { ExerciseKind } from '../data/exerciseTypes'
 import {
   MAX_HEIGHT_CM,
   MAX_WEIGHT_KG,
@@ -10,13 +20,23 @@ import {
 } from '../store/bodyStore'
 
 export const BACKUP_FORMAT = 'the-system-backup'
-export const BACKUP_VERSION = 3
+export const BACKUP_VERSION = 4
+
+// Largest backup file accepted, in characters. Shared with the import screen.
+// About 190-200 characters per logged set, so roughly 100,000 sets fit.
+export const MAX_BACKUP_SIZE = 20_000_000
 
 const PROFILE_ID = 1
 const HEALTH_ID = 1
 const BODY_ID = 1
 const MAX_NAME_LENGTH = 24
-const MAX_FILE_CHARS = 1000000
+// Sanity caps, so a hostile file cannot freeze the app or use up the id counter.
+const MAX_SETS = 500_000
+const MAX_SET_ID = 1_000_000_000
+const MAX_EXERCISE_ID_LENGTH = 100
+const MAX_TIME = 8.64e15 // the largest date JavaScript can represent
+const KINDS: ExerciseKind[] = ['weighted', 'bodyweight', 'timed', 'cardio']
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 export interface BackupFile {
   format: string
@@ -31,6 +51,9 @@ export interface BackupFile {
     // null / [] = the backup had none, so importing clears it.
     body?: BodyRecord | null
     plans?: PlanRecord[]
+    // undefined = not part of this backup (versions 1 to 3), so current sets are kept.
+    // [] = the backup had none, so importing clears them.
+    sets?: SetRecord[]
   }
 }
 
@@ -43,24 +66,59 @@ export async function buildBackup(): Promise<BackupFile> {
   const health = await db.health.get(HEALTH_ID)
   const body = await db.body.get(BODY_ID)
   const plans = await db.plans.toArray()
+  const sets = (await db.sets.toArray()).map(cleanSet)
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: Date.now(),
-    data: { profile: profile ?? null, health: health ?? null, body: body ?? null, plans },
+    data: { profile: profile ?? null, health: health ?? null, body: body ?? null, plans, sets },
+  }
+}
+
+// A set with exactly the known fields, in a fixed order.
+function cleanSet(set: SetRecord): SetRecord {
+  return {
+    id: set.id,
+    exerciseId: set.exerciseId,
+    loggedAt: set.loggedAt,
+    localDate: set.localDate,
+    weightKg: set.weightKg,
+    reps: set.reps,
+    addedWeightKg: set.addedWeightKg,
+    seconds: set.seconds,
+    minutes: set.minutes,
+    bodyweightKg: set.bodyweightKg,
   }
 }
 
 // What the device holds right now, so the import screen can warn before replacing it.
-export async function readCurrentExtras(): Promise<{ hasBody: boolean; planExercises: number }> {
+export async function readCurrentExtras(): Promise<{
+  hasBody: boolean
+  planExercises: number
+  setCount: number
+}> {
   const body = await db.body.get(BODY_ID)
   const plans = await db.plans.toArray()
   const planExercises = plans.reduce((total, plan) => total + plan.exerciseIds.length, 0)
-  return { hasBody: body !== undefined, planExercises }
+  const setCount = await db.sets.count()
+  return { hasBody: body !== undefined, planExercises, setCount }
 }
 
+// Readable at the top level, but one compact line per logged set to keep the file small.
 export function backupToText(backup: BackupFile): string {
-  return JSON.stringify(backup, null, 2)
+  const { sets, ...rest } = backup.data
+  if (sets === undefined) {
+    return JSON.stringify(backup, null, 2)
+  }
+  const outline = JSON.stringify({ ...backup, data: { ...rest, sets: [] } }, null, 2)
+  // "sets" is the last key. A real key's quotes cannot appear unescaped inside a text value.
+  const marker = '"sets": []'
+  const at = outline.lastIndexOf(marker)
+  const list =
+    sets.length === 0
+      ? '[]'
+      : '[\n' + sets.map((set) => '      ' + JSON.stringify(set)).join(',\n') + '\n    ]'
+  return outline.slice(0, at) + '"sets": ' + list + outline.slice(at + marker.length)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -183,9 +241,94 @@ function validatePlans(value: unknown): PlanRecord[] | string {
   return plans
 }
 
+// 'YYYY-MM-DD' that is also a real calendar date (so 2026-02-30 is refused).
+function isRealLocalDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !DATE_PATTERN.test(value)) {
+    return false
+  }
+  const [year, month, day] = value.split('-').map(Number)
+  return toLocalDate(new Date(year, month - 1, day).getTime()) === value
+}
+
+// The numbers of one set. A known exercise uses its own kind's rules.
+// An exercise the library does not know is kept only if exactly one kind fits.
+function checkSetNumbers(entry: Record<string, unknown>, exerciseId: string): SetValues | string {
+  const exercise = EXERCISES_BY_ID.get(exerciseId)
+  if (exercise) {
+    return checkValuesForKind(exercise.kind, entry, exercise.name)
+  }
+  const fits = KINDS.map((kind) => checkValuesForKind(kind, entry)).filter(
+    (result): result is SetValues => typeof result !== 'string',
+  )
+  return fits.length === 1 ? fits[0] : 'its numbers do not fit any exercise kind.'
+}
+
+function validateSets(value: unknown): SetRecord[] | string {
+  if (!Array.isArray(value)) {
+    return 'Logged sets are missing from this backup.'
+  }
+  if (value.length > MAX_SETS) {
+    return 'This backup has too many logged sets.'
+  }
+  const seenIds = new Set<number>()
+  const sets: SetRecord[] = []
+  for (let index = 0; index < value.length; index++) {
+    const problem = (reason: string) =>
+      `Logged set ${index + 1} in this backup is not valid: ${reason}`
+    const entry: unknown = value[index]
+    if (!isRecord(entry)) {
+      return problem('it is not a set.')
+    }
+
+    const id = entry.id
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 1 || id > MAX_SET_ID) {
+      return problem('its id is not valid.')
+    }
+    if (seenIds.has(id)) {
+      return problem(`id ${id} is used twice.`)
+    }
+    seenIds.add(id)
+
+    const exerciseId = entry.exerciseId
+    if (
+      typeof exerciseId !== 'string' ||
+      exerciseId.length === 0 ||
+      exerciseId.length > MAX_EXERCISE_ID_LENGTH
+    ) {
+      return problem('its exercise is missing.')
+    }
+    const loggedAt = entry.loggedAt
+    if (!isCount(loggedAt) || loggedAt === 0 || loggedAt > MAX_TIME) {
+      return problem('its time is not valid.')
+    }
+    const localDate = entry.localDate
+    if (!isRealLocalDate(localDate)) {
+      return problem('its date is not valid.')
+    }
+    const rawBodyweight = entry.bodyweightKg
+    const bodyweightKg =
+      rawBodyweight === null
+        ? null
+        : isNumberBetween(rawBodyweight, MIN_WEIGHT_KG, MAX_WEIGHT_KG)
+          ? rawBodyweight
+          : undefined
+    if (bodyweightKg === undefined) {
+      return problem('its body weight is not valid.')
+    }
+
+    const values = checkSetNumbers(entry, exerciseId)
+    if (typeof values === 'string') {
+      return problem(values)
+    }
+    // A clean object: unknown fields in the file are ignored.
+    sets.push({ id, exerciseId, loggedAt, localDate, ...values, bodyweightKg })
+  }
+  return sets
+}
+
 // Checks a backup file's text. Never touches the database.
 export function parseBackup(text: string): ParseResult {
-  if (text.length > MAX_FILE_CHARS) {
+  if (text.length > MAX_BACKUP_SIZE) {
     return { ok: false, error: 'File is too large to be a backup.' }
   }
 
@@ -282,21 +425,42 @@ export function parseBackup(text: string): ParseResult {
     return { ok: false, error: plans }
   }
 
+  // Version 3 files have no logged sets: leave the current ones untouched,
+  // even if the file happens to contain that field.
+  if (parsed.version === 3) {
+    return {
+      ok: true,
+      backup: {
+        format: BACKUP_FORMAT,
+        version: parsed.version,
+        exportedAt: parsed.exportedAt,
+        data: { profile, health, body, plans },
+      },
+    }
+  }
+
+  // Version 4 and above must state sets explicitly (a list, may be empty).
+  const sets = validateSets(parsed.data.sets)
+  if (typeof sets === 'string') {
+    return { ok: false, error: sets }
+  }
+
   return {
     ok: true,
     backup: {
       format: BACKUP_FORMAT,
       version: parsed.version,
       exportedAt: parsed.exportedAt,
-      data: { profile, health, body, plans },
+      data: { profile, health, body, plans, sets },
     },
   }
 }
 
 // Replaces local data with a backup that has already passed parseBackup.
 // One transaction: if anything fails, nothing is written.
+// No health check: restoring a backup is not new physical work.
 export async function applyBackup(backup: BackupFile): Promise<void> {
-  await db.transaction('rw', db.profile, db.health, db.body, db.plans, async () => {
+  await db.transaction('rw', [db.profile, db.health, db.body, db.plans, db.sets], async () => {
     await db.profile.clear()
     if (backup.data.profile) {
       await db.profile.put(backup.data.profile)
@@ -318,6 +482,13 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
     if (backup.data.plans !== undefined) {
       await db.plans.clear()
       await db.plans.bulkPut(backup.data.plans)
+    }
+    // Only touch sets when the backup includes them (version 4 and above).
+    // bulkPut keeps the saved ids. The database's id counter then moves past the highest
+    // restored id (clear() never resets it), so new sets always get higher ids.
+    if (backup.data.sets !== undefined) {
+      await db.sets.clear()
+      await db.sets.bulkPut(backup.data.sets)
     }
   })
 }
