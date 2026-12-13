@@ -135,7 +135,32 @@
   }
 }
 
+/* The active-tab highlight: ONE pill that glides between the equal tab
+   columns. Positioned from --tab-index (set on .tab-bar by App.tsx), so no
+   measuring is needed; a future swipe only has to change the index.
+   KEEP IN SYNC with .tab-bar: the 4px (padding), the 24px (2 x 4px padding
+   + 4 x 4px gap) and the "/ 5" (number of tabs) must match .tab-bar's
+   padding, gap and tab count.
+   Animates 'left' (no transform): nothing new is layered inside the glass. */
+.tab-pill {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: calc(4px + var(--tab-index, 0) * ((100% - 24px) / 5 + 4px));
+  width: calc((100% - 24px) / 5);
+  border-radius: 12px;
+  background: rgba(var(--accent-rgb), 0.12);
+  box-shadow:
+    inset 0 0 0 1px var(--tab-edge, var(--border)),
+    0 0 12px -4px var(--accent-glow) var(--aura-box,);
+  pointer-events: none;
+  transition: left var(--anim-tab) var(--anim-ease);
+}
+
 .tab {
+  /* Above the sliding pill (labels and the keyboard focus ring). */
+  position: relative;
+  z-index: 1;
   /* Equal widths; a long label can never squeeze its neighbours. */
   flex: 1 1 0;
   min-width: 0;
@@ -157,8 +182,6 @@
   transition:
     color 0.25s ease,
     text-shadow 0.25s ease,
-    background-color 0.25s ease,
-    box-shadow 0.25s ease,
     transform 0.15s ease;
 }
 
@@ -177,14 +200,10 @@
   outline-offset: 1px;
 }
 
-/* Active tab: a soft glowing pill inside the dock. */
+/* Active tab: brighter text; the highlight itself is .tab-pill. */
 .tab.active {
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent-glow);
-  background: rgba(var(--accent-rgb), 0.12);
-  box-shadow:
-    inset 0 0 0 1px var(--tab-edge, var(--border)),
-    0 0 12px -4px var(--accent-glow) var(--aura-box,);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -196,6 +215,10 @@
   }
 
   .tab {
+    transition: none;
+  }
+
+  .tab-pill {
     transition: none;
   }
 }

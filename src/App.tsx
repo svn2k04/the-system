@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import './App.css'
 import type { RankId } from './data/rankThemes'
 import DevPanel from './dev/DevPanel'
@@ -111,6 +112,10 @@ function App() {
     )
   }
 
+  // Position of the sliding dock pill (0-4). Never -1 today (tab is always
+  // one of TABS); the guard keeps the pill inside the dock if that changes.
+  const tabIndex = Math.max(0, TABS.findIndex((t) => t.id === tab))
+
   return (
     <div className="shell">
       <SystemHeader fraction={headerProgress ? headerProgress.fraction : null} />
@@ -121,7 +126,8 @@ function App() {
 
       <main className="shell-content">{content}</main>
 
-      <nav className="tab-bar">
+      <nav className="tab-bar" style={{ '--tab-index': tabIndex } as CSSProperties}>
+        <span className="tab-pill" aria-hidden="true" />
         {TABS.map((t) => (
           <button
             key={t.id}
