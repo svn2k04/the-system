@@ -14,7 +14,8 @@
 //              for body text. null = use the accent at the normal 0.35 line
 //              opacity. Fields:
 //                color        hex; also the STATUS rank label colour
-//                line         opacity of the header line and XP bar frame
+//                line         opacity of the STATUS XP bar frame
+//                (the header's title corner marks also use this colour)
 //                corner       opacity of the panel corner-cut lines (2px)
 //                double       true = a second, 1px corner line inside it
 //                panelBorder  opacity of gold panel borders (null = accent)
@@ -61,13 +62,41 @@ export const RANK_THEMES: readonly RankTheme[] = [
   // cobalt
   { id: 'D', name: 'D', accent: '#4d82ff', glowAlpha: 0.48, aura: null, trim: null },
   // indigo
-  { id: 'C', name: 'C', accent: '#6b6bff', glowAlpha: 0.5, aura: { alpha: 0.12, blur: 22 }, trim: null },
+  {
+    id: 'C',
+    name: 'C',
+    accent: '#6b6bff',
+    glowAlpha: 0.5,
+    aura: { alpha: 0.12, blur: 22 },
+    trim: null,
+  },
   // blue-violet
-  { id: 'B', name: 'B', accent: '#8470ff', glowAlpha: 0.52, aura: { alpha: 0.15, blur: 24 }, trim: null },
+  {
+    id: 'B',
+    name: 'B',
+    accent: '#8470ff',
+    glowAlpha: 0.52,
+    aura: { alpha: 0.15, blur: 24 },
+    trim: null,
+  },
   // violet (bluer than S, deeper than B)
-  { id: 'A', name: 'A', accent: '#9a55ff', glowAlpha: 0.55, aura: { alpha: 0.18, blur: 26 }, trim: null },
+  {
+    id: 'A',
+    name: 'A',
+    accent: '#9a55ff',
+    glowAlpha: 0.55,
+    aura: { alpha: 0.18, blur: 26 },
+    trim: null,
+  },
   // deep crimson (purple undertone)
-  { id: 'S', name: 'S', accent: '#e6337a', glowAlpha: 0.58, aura: { alpha: 0.22, blur: 28 }, trim: null },
+  {
+    id: 'S',
+    name: 'S',
+    accent: '#e6337a',
+    glowAlpha: 0.58,
+    aura: { alpha: 0.22, blur: 28 },
+    trim: null,
+  },
   // deep crimson, a small amount of gold
   {
     id: 'NATIONAL',

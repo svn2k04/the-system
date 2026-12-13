@@ -25,6 +25,8 @@ function DevPanel() {
   const previewRank = useRankPreview((state) => state.previewRank)
   const setPreview = useRankPreview((state) => state.setPreview)
   const clearPreview = useRankPreview((state) => state.clearPreview)
+  const previewXp = useRankPreview((state) => state.previewXp)
+  const setPreviewXp = useRankPreview((state) => state.setPreviewXp)
 
   const start = xpRequiredForLevel(level)
   const span = level >= MAX_LEVEL ? 0 : xpRequiredForLevel(level + 1) - start
@@ -104,6 +106,16 @@ function DevPanel() {
         <p className={matches ? 'dev-check dev-pass' : 'dev-check dev-fail'}>
           {matches ? 'CHECK PASSED: engine level matches slider' : 'CHECK FAILED: engine level differs from slider'}
         </p>
+        <p className="dev-line">
+          {previewXp !== null
+            ? `HEADER BAR SHOWS SIMULATED XP: ${previewXp} (REAL RANK resets)`
+            : 'HEADER BAR SHOWS YOUR REAL XP'}
+        </p>
+        <div className="dev-jumps">
+          <button type="button" className="dev-jump" onClick={() => setPreviewXp(totalXp)}>
+            SHOW IN HEADER
+          </button>
+        </div>
       </div>
 
       <h3 className="dev-title">RANK THEME PREVIEW</h3>

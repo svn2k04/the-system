@@ -11,6 +11,7 @@ import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
 import Status from './screens/Status'
+import SystemHeader from './screens/SystemHeader'
 import Train from './screens/Train'
 import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
@@ -49,10 +50,15 @@ function App() {
   // Rank colour theme. Real rank from the same maths as Status; the
   // dev-only preview (memory only, never saved) is ignored in production.
   const previewRank = useRankPreview((state) => state.previewRank)
-  const realRank: RankId = profile
-    ? getHunterRank(getLevelProgress(profile.hunterXp).level)
-    : 'E'
+  const previewXp = useRankPreview((state) => state.previewXp)
+  const hunter = profile ? getLevelProgress(profile.hunterXp) : null
+  const realRank: RankId = hunter ? getHunterRank(hunter.level) : 'E'
   const activeRank = import.meta.env.DEV && previewRank ? previewRank : realRank
+
+  // Header XP bar: the real progress into the current level. In Developer
+  // Mode only, SHOW IN HEADER can replace it with simulated XP.
+  const headerProgress =
+    import.meta.env.DEV && previewXp !== null ? getLevelProgress(previewXp) : hunter
 
   useLayoutEffect(() => {
     applyRankTheme(activeRank)
@@ -107,7 +113,7 @@ function App() {
 
   return (
     <div className="shell">
-      <header className="shell-header">THE SYSTEM</header>
+      <SystemHeader fraction={headerProgress ? headerProgress.fraction : null} />
 
       <UpdateBanner />
 

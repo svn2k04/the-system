@@ -130,14 +130,19 @@ export function applyRankTheme(id: RankId): void {
 
 // Developer Mode preview only. Kept in memory: never written to IndexedDB or
 // localStorage, and a reload always returns to the real rank.
+// previewXp shows simulated XP in the header (level and XP line).
 interface RankPreviewState {
   previewRank: RankId | null
+  previewXp: number | null
   setPreview: (id: RankId) => void
+  setPreviewXp: (xp: number) => void
   clearPreview: () => void
 }
 
 export const useRankPreview = create<RankPreviewState>()((set) => ({
   previewRank: null,
+  previewXp: null,
   setPreview: (id) => set({ previewRank: id }),
-  clearPreview: () => set({ previewRank: null }),
+  setPreviewXp: (xp) => set({ previewXp: xp }),
+  clearPreview: () => set({ previewRank: null, previewXp: null }),
 }))

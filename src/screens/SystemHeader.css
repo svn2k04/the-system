@@ -1,0 +1,138 @@
+/* The System header: a centred title with two corner marks (top-left and
+   bottom-right) and a thin continuous line under it that is the hunter XP bar.
+   Calm on purpose: static glows only (box-shadow / text-shadow), no animation
+   of its own (the boot flash comes from .shell-header in App.css).
+   HARD RULE: the header is a sibling of the dock (.tab-bar), never an
+   ancestor. No transform, filter, will-change, perspective, contain or
+   clip-path is used anywhere in the header. */
+
+.sys-header {
+  /* How far the safe area reaches below the iPhone Dynamic Island. Subtracted
+     so the title sits midway between the island and the XP line. Tune this
+     one number after checking a screenshot on the phone. */
+  --island-gap: 11px;
+  /* Equal space above and below the title letters (the corner marks stick
+     out 6px on both sides, leaving 10px of air at each tip). */
+  --header-gap: 16px;
+  padding: 0 16px 12px;
+  padding-top: calc(max(0px, env(safe-area-inset-top) - var(--island-gap)) + var(--header-gap));
+}
+
+/* Three columns: equal sides, so the title is always exactly centred. */
+.sys-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.sys-title {
+  position: relative;
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: 0.35em;
+  white-space: nowrap;
+  color: var(--accent);
+  text-shadow: 0 0 14px var(--accent-glow) var(--aura-text,);
+}
+
+.sys-title-text {
+  line-height: 1;
+  /* Trim the text box to the capital letters, so it centres exactly. */
+  text-box: trim-both cap alphabetic;
+  /* letter-spacing also adds a gap after the last letter: remove it, so the
+     title box ends at the last letter and stays exactly centred. */
+  margin-right: -0.35em;
+}
+
+/* Corner marks: an L at the top-left and its mirror at the bottom-right.
+   Each arm is its own thin bar, so its box-shadow glow follows the line.
+   Rank colour, gold for ranks with a trim. */
+.sys-corner {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+
+.sys-corner::before,
+.sys-corner::after {
+  content: '';
+  position: absolute;
+  background: rgba(var(--trim-rgb, var(--accent-rgb)), 0.9);
+  box-shadow: 0 0 5px var(--accent-glow);
+}
+
+/* Horizontal arm. */
+.sys-corner::before {
+  width: 100%;
+  height: 1.5px;
+}
+
+/* Vertical arm. */
+.sys-corner::after {
+  width: 1.5px;
+  height: 100%;
+}
+
+.sys-corner-tl {
+  top: -6px;
+  left: -9px;
+}
+
+.sys-corner-tl::before,
+.sys-corner-tl::after {
+  top: 0;
+  left: 0;
+}
+
+.sys-corner-br {
+  bottom: -6px;
+  right: -9px;
+}
+
+.sys-corner-br::before,
+.sys-corner-br::after {
+  bottom: 0;
+  right: 0;
+}
+
+/* XP line: faint rank-colour track, filled part soft to bright with a glow,
+   ending in a small bright head at the progress point. */
+.sys-xp {
+  position: relative;
+  width: 66%;
+  max-width: 260px;
+  height: 2px;
+  margin: var(--header-gap) auto 0;
+  border-radius: 1px;
+  background: rgba(var(--accent-rgb), 0.18);
+}
+
+.sys-xp-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 1px;
+  background: linear-gradient(90deg, var(--accent-soft), var(--accent));
+  box-shadow: 0 0 6px var(--accent-glow);
+}
+
+.sys-xp-fill::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow:
+    0 0 4px var(--accent),
+    0 0 10px var(--accent-glow);
+}
