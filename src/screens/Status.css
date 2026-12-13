@@ -2,28 +2,6 @@
   margin-top: 16px;
 }
 
-/* Second panel: staggered 0.12s behind the first WITHOUT animation-delay.
-   The first 25.5% of 0.47s holds the start state (0.12s), then the same
-   0.35s rise and easing as .panel. Safari can paint a delayed element
-   visible for a moment before a 'backwards' fill applies; a held keyframe
-   cannot. */
-.status-panel.status-panel-second {
-  animation-name: panel-in-late;
-  animation-duration: 0.47s;
-}
-
-@keyframes panel-in-late {
-  0%,
-  25.5% {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .status-name {
   margin: 0 0 12px !important;
   font-family: var(--font-title);
@@ -105,10 +83,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .xp-fill {
-    animation: none;
-  }
-
-  .status-panel.status-panel-second {
     animation: none;
   }
 }
