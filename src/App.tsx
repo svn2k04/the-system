@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import './App.css'
 import type { RankId } from './data/rankThemes'
 import DevPanel from './dev/DevPanel'
-import { getHunterRank, getLevelProgress } from './engine/progression'
+import { TRIAL_CEILING_THIS_BATCH, getLevelProgress, hunterRank } from './engine/progression'
 import { useTabPillDrag } from './hooks/useTabPillDrag'
 import UpdateBanner from './pwa/UpdateBanner'
 import AppInfo from './screens/AppInfo'
@@ -54,7 +54,12 @@ function App() {
   const previewRank = useRankPreview((state) => state.previewRank)
   const previewXp = useRankPreview((state) => state.previewXp)
   const hunter = profile ? getLevelProgress(profile.hunterXp) : null
-  const realRank: RankId = hunter ? getHunterRank(hunter.level) : 'E'
+  // Real rank = the lowest of level rank, strength gate and trial ceiling.
+  // The strength gate is not connected yet (batch 2, step 9): until then it
+  // counts as unproven (E). The trial ceiling is E until batch 3.
+  const realRank: RankId = hunter
+    ? hunterRank({ level: hunter.level, gateRank: 'E', trialCeiling: TRIAL_CEILING_THIS_BATCH })
+    : 'E'
   const activeRank = import.meta.env.DEV && previewRank ? previewRank : realRank
 
   // Header XP bar: the real progress into the current level. In Developer

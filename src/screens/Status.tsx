@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import './Status.css'
 import type { Profile } from '../storage/db'
-import { getHunterRank, getLevelProgress } from '../engine/progression'
+import { TRIAL_CEILING_THIS_BATCH, getLevelProgress, hunterRank } from '../engine/progression'
 import type { LevelProgress } from '../engine/progression'
 import { getRankTheme } from '../data/rankThemes'
 
@@ -28,7 +28,13 @@ function xpText(progress: LevelProgress): string {
 function Status({ profile }: StatusProps) {
   const hunter = getLevelProgress(profile.hunterXp)
   const physical = getLevelProgress(profile.physicalXp)
-  const rank = getHunterRank(hunter.level)
+  // Same rule as App.tsx: strength gate not connected yet (unproven = E),
+  // trial ceiling E until batch 3.
+  const rank = hunterRank({
+    level: hunter.level,
+    gateRank: 'E',
+    trialCeiling: TRIAL_CEILING_THIS_BATCH,
+  })
 
   return (
     <>

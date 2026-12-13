@@ -1,0 +1,602 @@
+// Developer Mode self-check for the strength engine.
+// TEST ONLY: synthetic numbers (for example an 80 kg bodyweight), no database,
+// no localStorage, never touches real data. Shown only in Developer Mode,
+// which exists only on the dev server (import.meta.env.DEV).
+//
+// Expected values are worked out by hand from the published tables, NOT
+// copied from the engine's output. Never change an expected value just to
+// make a case pass: find out which side is wrong first.
+
+import {
+  STRENGTH_STANDARDS,
+  MAIN_LIFTS,
+} from '../data/strengthStandards'
+import type { MainLift } from '../data/strengthStandards'
+import { scoringFor } from '../data/exerciseScoring'
+import type { ExerciseScoring } from '../data/exerciseScoring'
+import {
+  bestLiftResult,
+  checkPlausibility,
+  epley1RM,
+  estimatedRating,
+  personalProgressRating,
+  physicalGate,
+  ratingToRank,
+  strengthRating,
+  thresholdsAt,
+} from '../engine/strength'
+import type { LiftResult, StrengthSet } from '../engine/strength'
+import {
+  LEVEL_RANKS,
+  getLevelProgress,
+  hunterRank,
+  levelToRank,
+  rankRequirements,
+  xpRequiredForLevel,
+} from '../engine/progression'
+import { RANK_LADDER } from '../engine/ranks'
+import { previousBestFor, prScore, xpForSet } from '../engine/xp'
+import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
+import type { SetValues } from '../storage/logRules'
+import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+
+export interface CheckResult {
+  name: string
+  expected: string
+  actual: string
+  pass: boolean
+}
+
+export interface CheckReport {
+  results: CheckResult[]
+  passed: number
+  total: number
+}
+
+const TOLERANCE = 1e-6
+
+function fmt(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return String(value)
+  }
+  return String(Math.round(value * 10000) / 10000)
+}
+
+function near(a: number | null | undefined, b: number, tol = TOLERANCE): boolean {
+  return typeof a === 'number' && Math.abs(a - b) <= tol
+}
+
+// ---- Synthetic sets ----
+
+let nextId = 1
+
+function makeSet(
+  exerciseId: string,
+  fields: Partial<Omit<StrengthSet, 'id' | 'exerciseId'>>,
+): StrengthSet {
+  return {
+    id: nextId++,
+    exerciseId,
+    localDate: '2000-01-01', // synthetic date
+    weightKg: null,
+    reps: null,
+    addedWeightKg: null,
+    bodyweightKg: null,
+    ...fields,
+  }
+}
+
+const BENCH_ID = STRENGTH_STANDARDS.bench.exerciseId
+const PULLUP_ID = STRENGTH_STANDARDS.pullup.exerciseId
+
+function benchSet(weightKg: number, reps: number, bodyweightKg: number | null, confirmed?: boolean) {
+  return makeSet(BENCH_ID, {
+    weightKg,
+    reps,
+    bodyweightKg,
+    ...(confirmed === undefined ? {} : { confirmedImplausible: confirmed }),
+  })
+}
+
+function pullupSet(reps: number, bodyweightKg: number, addedWeightKg: number | null = null) {
+  return makeSet(PULLUP_ID, { reps, bodyweightKg, addedWeightKg })
+}
+
+// A ready-made 'rated' result for gate tests.
+function rated(rating: number): LiftResult {
+  return {
+    status: 'rated',
+    rating,
+    rank: ratingToRank(rating),
+    value: 0,
+    bodyweightKg: 80,
+    setId: 0,
+    localDate: '2000-01-01',
+    clamped: null,
+    capped: false,
+    skipped: { noBodyweight: 0, notApplicable: 0, unverified: 0, overLimit: 0, unverifiedSetIds: [] },
+  }
+}
+
+function describe(result: LiftResult): string {
+  if (result.status === 'rated') {
+    return `rated ${fmt(result.rating)} (${result.rank})`
+  }
+  return result.status
+}
+
+// ---- Synthetic training days for the XP rules ----
+
+function vals(partial: Partial<SetValues>): SetValues {
+  return { weightKg: null, reps: null, addedWeightKg: null, seconds: null, minutes: null, ...partial }
+}
+
+interface DayEntry {
+  id: string
+  group: MuscleGroup
+  kind: ExerciseKind
+  values: Partial<SetValues>
+  previousBest?: number | null
+  unverified?: boolean
+}
+
+function award(entry: DayEntry, b: XpBreakdown): TodayAward {
+  return {
+    source: 'training',
+    exerciseId: entry.id,
+    group: entry.group,
+    setXp: b.setXp,
+    exerciseXp: b.exerciseXp,
+    workoutXp: b.workoutXp,
+    cardioXp: b.cardioXp,
+    prXp: b.prXp,
+  }
+}
+
+// Logs the entries one after another, as the app will: each award joins
+// 'today' before the next set. Returns every breakdown and the day's total.
+function runDay(entries: DayEntry[], start: TodayAward[] = []) {
+  const today: TodayAward[] = [...start]
+  const out: XpBreakdown[] = []
+  for (const entry of entries) {
+    const b = xpForSet({
+      exercise: { id: entry.id, group: entry.group, kind: entry.kind },
+      values: vals(entry.values),
+      today,
+      previousBest: entry.previousBest ?? null,
+      unverified: entry.unverified,
+    })
+    out.push(b)
+    today.push(award(entry, b))
+  }
+  return { out, total: out.reduce((sum, b) => sum + b.total, 0), today }
+}
+
+// n sets of one synthetic exercise.
+function sets(n: number, id: string, group: MuscleGroup, kind: ExerciseKind, values: Partial<SetValues>): DayEntry[] {
+  return Array.from({ length: n }, () => ({ id, group, kind, values }))
+}
+
+const CHEST_SET: Partial<SetValues> = { weightKg: 60, reps: 8 }
+const SMALL_SET: Partial<SetValues> = { weightKg: 20, reps: 12 }
+
+function fakeRow(group: MuscleGroup, exerciseId: string, setXp: number, prXp = 0): TodayAward {
+  return { source: 'training', exerciseId, group, setXp, exerciseXp: 0, workoutXp: 0, cardioXp: 0, prXp }
+}
+
+// ---- The run ----
+
+export function runEngineSelfCheck(): CheckReport {
+  nextId = 1
+  const results: CheckResult[] = []
+
+  const add = (name: string, expected: string, actual: string, pass: boolean) => {
+    results.push({ name, expected, actual, pass })
+  }
+  const num = (name: string, expected: number, actual: number | null | undefined, tol = TOLERANCE) => {
+    add(name, fmt(expected), fmt(actual), near(actual, expected, tol))
+  }
+  const list = (name: string, expected: readonly number[], actual: readonly number[] | null | undefined, tol = TOLERANCE) => {
+    const pass =
+      !!actual && actual.length === expected.length && expected.every((v, i) => near(actual[i], v, tol))
+    add(name, `[${expected.map(fmt).join(', ')}]`, actual ? `[${actual.map(fmt).join(', ')}]` : 'null', pass)
+  }
+  const text = (name: string, expected: string, actual: string) => {
+    add(name, expected, actual, expected === actual)
+  }
+
+  // 1. Data integrity
+  const expectedRows: Record<MainLift, number> = {
+    bench: 19, squat: 19, deadlift: 19, ohp: 19, row: 21, pullup: 21,
+  }
+  for (const lift of MAIN_LIFTS) {
+    const rows = STRENGTH_STANDARDS[lift].rows
+    const ascending = rows.every((row, i) => i === 0 || row.bodyweightKg > rows[i - 1].bodyweightKg)
+    const increasing = rows.every((row) => row.t.every((v, i) => i === 0 || v > row.t[i - 1]))
+    text(
+      `1. ${lift}: row count, ascending bodyweight, increasing thresholds`,
+      `${expectedRows[lift]} rows, ascending, increasing`,
+      `${rows.length} rows, ${ascending ? 'ascending' : 'NOT ascending'}, ${increasing ? 'increasing' : 'NOT increasing'}`,
+    )
+  }
+
+  // 2. Pound conversion
+  list('2. row at 81.6 kg (180 lb row)', [49, 68, 90, 116, 143], thresholdsAt('row', 81.6)?.t)
+  num('2. row first bodyweight (110 lb)', 49.9, STRENGTH_STANDARDS.row.rows[0].bodyweightKg)
+  num('2. row last bodyweight (310 lb)', 140.6, STRENGTH_STANDARDS.row.rows[20].bodyweightKg)
+  num('2. pull-up first bodyweight (110 lb)', 49.9, STRENGTH_STANDARDS.pullup.rows[0].bodyweightKg)
+  num('2. pull-up "<1" stored as 0.5', 0.5, STRENGTH_STANDARDS.pullup.rows[0].t[0])
+
+  // 3. Epley with the cap
+  num('3. epley 100 kg x 1 (a single is the 1RM)', 100, epley1RM(100, 1))
+  num('3. epley 100 kg x 5', 116.6667, epley1RM(100, 5), 0.0001)
+  num('3. epley 100 kg x 10', 133.3333, epley1RM(100, 10), 0.0001)
+  num('3. epley 100 kg x 12', 140, epley1RM(100, 12))
+  num('3. epley 100 kg x 20 (capped at 12 reps)', 140, epley1RM(100, 20))
+  num('3. epley 60 kg x 8', 76, epley1RM(60, 8))
+  text('3. epley 0 kg x 5', 'null', String(epley1RM(0, 5)))
+  text('3. epley 100 kg x 0', 'null', String(epley1RM(100, 0)))
+  text('3. epley NaN', 'null', String(epley1RM(Number.NaN, 5)))
+
+  // 4. Exactly on a row
+  list('4. bench at 80 kg', [56, 75, 98, 124, 151], thresholdsAt('bench', 80)?.t)
+
+  // 5. Between rows
+  list('5. bench at 82.5 kg', [58, 77.5, 101, 127, 154.5], thresholdsAt('bench', 82.5)?.t)
+  list('5. bench at 77 kg', [53, 72, 94.4, 119.8, 146.8], thresholdsAt('bench', 77)?.t)
+
+  // 6. Clamping
+  const light = thresholdsAt('bench', 45)
+  list('6. bench at 45 kg uses the 50 kg row', [27, 41, 58, 78, 101], light?.t)
+  text('6. bench at 45 kg is marked', 'below', String(light?.clamped))
+  const heavy = thresholdsAt('bench', 150)
+  list('6. bench at 150 kg uses the 140 kg row', [104, 129, 158, 191, 225], heavy?.t)
+  text('6. bench at 150 kg is marked', 'above', String(heavy?.clamped))
+  text('6. bench at exactly 50 kg is not marked', 'null', String(thresholdsAt('bench', 50)?.clamped))
+
+  // 7. Ratings at each threshold (bench, 80 kg)
+  const b80 = thresholdsAt('bench', 80)
+  if (b80) {
+    const at = [56, 75, 98, 124, 151]
+    at.forEach((kg, i) => num(`7. bench ${kg} kg at 80 kg bodyweight`, i + 1, strengthRating(kg, b80)))
+
+    // 8. NATIONAL and MONARCH (game-design multiples)
+    num('8. NATIONAL target at 80 kg (151 x 1.07)', 161.57, b80.national)
+    num('8. MONARCH target at 80 kg (151 x 1.15)', 173.65, b80.monarch)
+    num('8. rating at 161.57 kg', 6, strengthRating(161.57, b80))
+    num('8. rating at 173.65 kg', 7, strengthRating(173.65, b80))
+    num('8. rating at 200 kg (clamped)', 7, strengthRating(200, b80))
+
+    // 9. Between and below
+    num('9. rating at 86.5 kg', 2.5, strengthRating(86.5, b80))
+    num('9. rating at 28 kg', 0.5, strengthRating(28, b80))
+    num('9. rating at 0 kg', 0, strengthRating(0, b80))
+  } else {
+    add('7-9. bench thresholds at 80 kg', 'a table', 'null', false)
+  }
+
+  // 10. Rating to rank
+  const rankCases: [number, string][] = [
+    [0.99, 'E'], [1, 'D'], [2, 'C'], [3, 'B'], [4, 'A'], [5, 'S'], [6, 'NATIONAL'], [7, 'MONARCH'],
+  ]
+  for (const [rating, rank] of rankCases) {
+    text(`10. rating ${rating} is rank`, rank, ratingToRank(rating))
+  }
+
+  // 11. Pull-ups use reps
+  num('11. pull-ups: 10 reps at 81.6 kg', 2.5, ratingOf(bestLiftResult('pullup', [pullupSet(10, 81.6)])))
+  num('11. pull-ups: 1 rep at 49.9 kg', 1.0909, ratingOf(bestLiftResult('pullup', [pullupSet(1, 49.9)])), 0.0001)
+  const weightedOnly = bestLiftResult('pullup', [pullupSet(5, 80, 10)])
+  text('11. pull-ups with added weight do not count', 'no-valid-set', weightedOnly.status)
+
+  // 12. Missing bodyweight
+  text(
+    '12. bench sets without a bodyweight',
+    'no-bodyweight',
+    bestLiftResult('bench', [benchSet(60, 5, null), benchSet(70, 3, null)]).status,
+  )
+
+  // 13. Lift not logged
+  text('13. no sets at all', 'not-logged', bestLiftResult('bench', []).status)
+  text(
+    '13. only other exercises logged',
+    'not-logged',
+    bestLiftResult('bench', [pullupSet(8, 80)]).status,
+  )
+  const noPull = physicalGate({
+    bench: rated(3.2), ohp: rated(1.5), row: { status: 'not-logged' },
+    pullup: { status: 'not-logged' }, squat: rated(2.8), deadlift: rated(2.5),
+  })
+  text('13. gate with no pull lift: unproven', 'pull', noPull.unproven.join(','))
+  text('13. gate with no pull lift: rank', 'E', noPull.rank)
+
+  // 14. The pillar gate
+  const gate = physicalGate({
+    bench: rated(3.2), ohp: rated(1.5), row: { status: 'not-logged' },
+    pullup: rated(2.1), squat: rated(2.8), deadlift: { status: 'not-logged' },
+  })
+  text(
+    '14. pillars (push / pull / legs)',
+    '3.2 bench / 2.1 pullup / 2.8 squat',
+    `${fmt(gate.pillars.push.rating)} ${gate.pillars.push.fromLift} / ${fmt(gate.pillars.pull.rating)} ${gate.pillars.pull.fromLift} / ${fmt(gate.pillars.legs.rating)} ${gate.pillars.legs.fromLift}`,
+  )
+  num('14. gate rating (lowest pillar)', 2.1, gate.rating)
+  text('14. gate rank', 'C', gate.rank)
+
+  // 15. Best ever, each set at its own bodyweight
+  const older = benchSet(100, 1, 80) // 100 at 80 kg: 3 + 2/26
+  const newer = benchSet(100, 1, 100) // 100 at 100 kg: 2 + 5/25
+  num('15. 100 kg at 100 kg bodyweight alone', 2.2, ratingOf(bestLiftResult('bench', [newer])))
+  const bestEver = bestLiftResult('bench', [older, newer])
+  num('15. best ever: rating of the stronger (older) set', 3 + 2 / 26, ratingOf(bestEver))
+  text(
+    '15. best ever: which set',
+    `set ${older.id} at 80 kg`,
+    bestEver.status === 'rated' ? `set ${bestEver.setId} at ${bestEver.bodyweightKg} kg` : bestEver.status,
+  )
+
+  // 16+. Typo guard
+  if (b80) {
+    num('16. ceiling at 80 kg (MONARCH 173.65 x 1.25)', 217.0625, b80.monarch * 1.25)
+    text('16. 217 kg at 80 kg', 'ok', checkPlausibility('bench', 217, b80, false))
+    text('16. 218 kg at 80 kg', 'unverified', checkPlausibility('bench', 218, b80, false))
+  }
+  const typo = benchSet(300, 1, 80)
+  const typoResult = bestLiftResult('bench', [typo])
+  text(
+    '17. 300 kg bench at 80 kg (typo) is not counted',
+    `no-valid-set, 1 unverified (set ${typo.id})`,
+    typoResult.status === 'not-logged'
+      ? typoResult.status
+      : `${typoResult.status}, ${typoResult.skipped.unverified} unverified (set ${typoResult.skipped.unverifiedSetIds.join(',')})`,
+  )
+  text(
+    '18. the same 300 kg, confirmed, counts',
+    'rated 7 (MONARCH)',
+    describe(bestLiftResult('bench', [benchSet(300, 1, 80, true)])),
+  )
+  num('19. genuine 120 kg bench at 80 kg', 3 + 22 / 26, ratingOf(bestLiftResult('bench', [benchSet(120, 1, 80)])))
+  const overLimit = bestLiftResult('bench', [benchSet(450, 1, 80, true)])
+  text(
+    '20. 450 kg bench, even confirmed, is over the absolute limit',
+    'no-valid-set, 1 over limit',
+    overLimit.status === 'not-logged' ? overLimit.status : `${overLimit.status}, ${overLimit.skipped.overLimit} over limit`,
+  )
+  const mixed = bestLiftResult('bench', [benchSet(300, 1, 80), benchSet(100, 1, 80)])
+  text(
+    '21. a typo next to a genuine set: the genuine set counts',
+    `rated ${fmt(3 + 2 / 26)} (B), 1 unverified`,
+    mixed.status === 'not-logged' ? mixed.status : `${describe(mixed)}, ${mixed.skipped.unverified} unverified`,
+  )
+  text(
+    '22. 60 pull-ups at 81.6 kg (ceiling 28 x 1.15 x 1.25 = 40.25)',
+    'no-valid-set',
+    bestLiftResult('pullup', [pullupSet(60, 81.6)]).status,
+  )
+
+  // 23+. Estimated and personal (never part of the gate)
+  text(
+    '23. chest dip while its ratio is pending',
+    'ratio-pending',
+    estimatedRating('chest-dip', 'bodyweight', scoringFor('chest-dip'), []).status,
+  )
+  // SYNTHETIC TEST RATIO, not a real value: only checks the cap of 5.
+  const fakeScoring: ExerciseScoring = {
+    basis: 'estimated', relatedLift: 'bench', ratio: 1, bodyweightShare: 1, source: 'TEST ONLY',
+  }
+  const strongDip = makeSet('chest-dip', { reps: 1, addedWeightKg: 100, bodyweightKg: 80 })
+  text(
+    '24. estimated rating is capped at 5 (synthetic ratio)',
+    'rated 5 (S), capped',
+    (() => {
+      const r = estimatedRating('chest-dip', 'bodyweight', fakeScoring, [strongDip])
+      return r.status === 'rated' ? `${describe(r)}${r.capped ? ', capped' : ''}` : r.status
+    })(),
+  )
+  num('25. personal: first = best', 1, personalProgressRating(100, 100))
+  num('25. personal: +15 %', 2.5, personalProgressRating(100, 115))
+  num('25. personal: +100 % (capped)', 3, personalProgressRating(100, 200))
+  num('25. personal: invalid input', 0, personalProgressRating(0, 50))
+
+  // 26+. Level curve: XP for level L = 7 x (L - 1)^2, max level 200
+  num('26. XP for level 1', 0, xpRequiredForLevel(1))
+  num('26. XP for level 2 (7 x 1)', 7, xpRequiredForLevel(2))
+  num('26. XP for level 10 (7 x 81)', 567, xpRequiredForLevel(10))
+  num('26. XP for level 200 (7 x 39,601)', 277207, xpRequiredForLevel(200))
+  // Level 199 starts at 7 x 198^2 = 274,428; the step to 200 is 7 x 397 = 2,779.
+  const almostMax = getLevelProgress(277206)
+  text(
+    '27. 277,206 XP (one short of 200)',
+    'LV 199, 2778 / 2779',
+    `LV ${almostMax.level}, ${almostMax.xpIntoLevel} / ${almostMax.xpForNext}`,
+  )
+  for (const xp of [277207, 1e9]) {
+    const p = getLevelProgress(xp)
+    text(
+      `28. ${xp} XP is max level`,
+      'LV 200, next null, bar 1',
+      `LV ${p.level}, next ${p.xpForNext}, bar ${p.fraction}`,
+    )
+  }
+  for (const xp of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    text(`29. ${xp} XP is level 1`, 'LV 1', `LV ${getLevelProgress(xp).level}`)
+  }
+  text('30. 6 XP / 7 XP', 'LV 1 / LV 2', `LV ${getLevelProgress(6).level} / LV ${getLevelProgress(7).level}`)
+  text('30. 566 XP / 567 XP', 'LV 9 / LV 10', `LV ${getLevelProgress(566).level} / LV ${getLevelProgress(567).level}`)
+
+  // 31. Level to rank
+  const levelCases: [number, string][] = [
+    [9, 'E'], [10, 'D'], [29, 'D'], [30, 'C'], [59, 'C'], [60, 'B'], [99, 'B'], [100, 'A'],
+    [139, 'A'], [140, 'S'], [169, 'S'], [170, 'NATIONAL'], [194, 'NATIONAL'], [195, 'MONARCH'],
+    [200, 'MONARCH'],
+  ]
+  for (const [level, rank] of levelCases) {
+    text(`31. level ${level} is rank`, rank, levelToRank(level))
+  }
+  text(
+    '32. the level table covers the whole ladder in order, from level 1',
+    `${RANK_LADDER.join(' ')} from 1, ascending`,
+    `${LEVEL_RANKS.map((s) => s.rank).join(' ')} from ${LEVEL_RANKS[0].minLevel}, ${
+      LEVEL_RANKS.every((s, i) => i === 0 || s.minLevel > LEVEL_RANKS[i - 1].minLevel) ? 'ascending' : 'NOT ascending'
+    }`,
+  )
+
+  // 33. Combined rank = the lowest of level rank, strength gate, trial ceiling
+  text('33. level C (30), gate B, ceiling E', 'E', hunterRank({ level: 30, gateRank: 'B', trialCeiling: 'E' }))
+  text('33. level C (30), gate B, ceiling MONARCH', 'C', hunterRank({ level: 30, gateRank: 'B', trialCeiling: 'MONARCH' }))
+  text('33. level B (60), gate A, ceiling MONARCH', 'B', hunterRank({ level: 60, gateRank: 'A', trialCeiling: 'MONARCH' }))
+  const heldByTrial = rankRequirements({ level: 30, gateRank: 'B', trialCeiling: 'E' })
+  text(
+    '34. requirements: level C, gate B, ceiling E',
+    'level C, strength B, trial E: rank E held by trial',
+    `level ${heldByTrial.levelRank}, strength ${heldByTrial.gateRank}, trial ${heldByTrial.trialCeiling}: rank ${heldByTrial.rank} held by ${heldByTrial.heldBy.join('+')}`,
+  )
+  const heldByStrength = rankRequirements({ level: 10, gateRank: 'E', trialCeiling: 'MONARCH' })
+  text(
+    '34. requirements: level D, gate E, ceiling MONARCH',
+    'rank E held by strength',
+    `rank ${heldByStrength.rank} held by ${heldByStrength.heldBy.join('+')}`,
+  )
+
+  // 35+. XP rules (synthetic days; nothing is stored)
+  const parts = (b: XpBreakdown) =>
+    `set ${b.setXp} ex ${b.exerciseXp} wo ${b.workoutXp} cardio ${b.cardioXp} pr ${b.prXp} = ${b.total}`
+
+  const chest16 = runDay(sets(16, 'chest-a', 'chest', 'weighted', CHEST_SET))
+  text('35. 1st chest set of the day (10 + 5 exercise bonus)', 'set 10 ex 5 wo 0 cardio 0 pr 0 = 15', parts(chest16.out[0]))
+  text('35. 4th set adds the workout bonus', 'set 10 ex 0 wo 15 cardio 0 pr 0 = 25', parts(chest16.out[3]))
+  text('35. 7th chest set (50 %)', 'set 5 ex 0 wo 0 cardio 0 pr 0 = 5', parts(chest16.out[6]))
+  text('35. 8th set adds the second workout bonus', 'set 5 ex 0 wo 15 cardio 0 pr 0 = 20', parts(chest16.out[7]))
+  text('35. 11th chest set (20 %)', 'set 2 ex 0 wo 0 cardio 0 pr 0 = 2', parts(chest16.out[10]))
+  text('35. 16th chest set (0)', 'set 0 ex 0 wo 0 cardio 0 pr 0 = 0', parts(chest16.out[15]))
+
+  const forearms = runDay(sets(2, 'forearm-a', 'forearms', 'weighted', SMALL_SET))
+  text('36. forearm set: 5 (2nd set, no exercise bonus)', 'set 5 ex 0 wo 0 cardio 0 pr 0 = 5', parts(forearms.out[1]))
+
+  const cardio = runDay(sets(2, 'cardio-a', 'cardio', 'cardio', { minutes: 30 }))
+  num('37. cardio 30 minutes', 30, cardio.out[0].total)
+  num('37. a second 30 minutes the same day (45-minute cap)', 15, cardio.out[1].total)
+
+  const pr = runDay([
+    { id: 'chest-a', group: 'chest', kind: 'weighted', values: { weightKg: 100, reps: 5 }, previousBest: 110 },
+  ])
+  text('38. a record (116.67 beats 110) adds +15', 'set 10 ex 5 wo 0 cardio 0 pr 15 = 30', parts(pr.out[0]))
+  const fourthPr = runDay(
+    [{ id: 'chest-d', group: 'chest', kind: 'weighted', values: { weightKg: 100, reps: 5 }, previousBest: 110 }],
+    [fakeRow('legs', 'x1', 10, 15), fakeRow('legs', 'x2', 10, 15), fakeRow('legs', 'x3', 10, 15)],
+  )
+  num('38. the 4th record of the day adds 0', 0, fourthPr.out[0].prXp)
+  const firstEver = runDay([
+    { id: 'chest-a', group: 'chest', kind: 'weighted', values: { weightKg: 100, reps: 5 }, previousBest: null },
+  ])
+  num('38. the first-ever set is the baseline, not a record', 0, firstEver.out[0].prXp)
+  const unverified = runDay([
+    { id: 'chest-a', group: 'chest', kind: 'weighted', values: { weightKg: 300, reps: 1 }, previousBest: 100, unverified: true },
+  ])
+  text('38. an unverified set: set XP yes, record bonus no', 'set 10 ex 5 wo 0 cardio 0 pr 0 = 15', parts(unverified.out[0]))
+
+  const capped = runDay(sets(2, 'chest-a', 'chest', 'weighted', CHEST_SET), [fakeRow('back', 'x', 295)])
+  num('39. daily cap: 295 already, a 15-XP set gives 5', 5, capped.out[0].total)
+  num('39. daily cap: at 300, the next set gives 0', 0, capped.out[1].total)
+
+  const deleted = runDay(
+    [{ id: 'chest-a', group: 'chest', kind: 'weighted', values: CHEST_SET }],
+    Array.from({ length: 6 }, () => fakeRow('chest', 'chest-a', 10)), // 6 sets since deleted
+  )
+  text(
+    '40. 6 awards for deleted sets still count: next set is the 7th',
+    'set 5 ex 0 wo 0 cardio 0 pr 0 = 5',
+    parts(deleted.out[0]),
+  )
+
+  // 41. Whole numbers >= 0 over a long mixed day (cap reached on the way)
+  const mixed41: DayEntry[] = []
+  for (let i = 0; i < 12; i++) {
+    mixed41.push({ id: `chest-${i % 5}`, group: 'chest', kind: 'weighted', values: { weightKg: 40 + i * 2.5, reps: 3 + (i % 9) }, previousBest: i % 3 === 0 ? 50 : null })
+    mixed41.push({ id: `abs-${i % 3}`, group: 'abs', kind: 'timed', values: { seconds: 20 + i * 7 } })
+    mixed41.push({ id: 'pull', group: 'back', kind: 'bodyweight', values: { reps: 1 + i, addedWeightKg: i % 2 ? 2.5 : null }, previousBest: 4 })
+    mixed41.push({ id: 'run', group: 'cardio', kind: 'cardio', values: { minutes: 7 + i } })
+  }
+  const mixedDay = runDay(mixed41)
+  const allWhole = mixedDay.out.every((b) =>
+    [b.setXp, b.exerciseXp, b.workoutXp, b.cardioXp, b.prXp, b.total].every((v) => Number.isInteger(v) && v >= 0),
+  )
+  text('41. 48 mixed sets: every part a whole number >= 0', 'all whole >= 0', allWhole ? 'all whole >= 0' : 'NOT all whole >= 0')
+  num('41. 48 mixed sets: the day stops at the cap', 300, mixedDay.total)
+
+  // 42. Invalid input gives zeros, never throws
+  const zeroLine = 'set 0 ex 0 wo 0 cardio 0 pr 0 = 0'
+  const safe = (input: unknown): string => {
+    try {
+      return parts(xpForSet(input as XpInput))
+    } catch {
+      return 'THREW'
+    }
+  }
+  const chestEx = { id: 'chest-a', group: 'chest' as MuscleGroup, kind: 'weighted' as ExerciseKind }
+  text('42. weight NaN', zeroLine, safe({ exercise: chestEx, values: vals({ weightKg: Number.NaN, reps: 5 }), today: [], previousBest: null }))
+  text('42. reps -1', zeroLine, safe({ exercise: chestEx, values: vals({ weightKg: 50, reps: -1 }), today: [], previousBest: null }))
+  text('42. cardio without minutes', zeroLine, safe({ exercise: { id: 'run', group: 'cardio', kind: 'cardio' }, values: vals({}), today: [], previousBest: null }))
+  text('42. unknown muscle group', zeroLine, safe({ exercise: { id: 'x', group: 'tail', kind: 'weighted' }, values: vals({ weightKg: 50, reps: 5 }), today: [], previousBest: null }))
+  text('42. no input at all', zeroLine, safe(undefined))
+  text(
+    '42. broken rows in today are read as 0',
+    'set 10 ex 5 wo 0 cardio 0 pr 0 = 15',
+    safe({ exercise: chestEx, values: vals(CHEST_SET), today: [{ source: 'training', exerciseId: null, group: null, setXp: Number.NaN, exerciseXp: -4, workoutXp: 0, cardioXp: 0, prXp: 0 }], previousBest: null }),
+  )
+
+  // 43. Record measures
+  const score = (kind: ExerciseKind, v: Partial<SetValues>) => {
+    const s = prScore(kind, vals(v))
+    return s === null ? 'null' : `${s.key} ${fmt(s.value)}`
+  }
+  text('43. weighted 100 x 5', 'epley 116.6667', score('weighted', { weightKg: 100, reps: 5 }))
+  text('43. bodyweight 12 reps', 'reps 12', score('bodyweight', { reps: 12 }))
+  text('43. bodyweight +10 kg x 5', 'added 11.6667', score('bodyweight', { reps: 5, addedWeightKg: 10 }))
+  text('43. timed 60 s', 'seconds 60', score('timed', { seconds: 60 }))
+  text('43. cardio has no record', 'null', score('cardio', { minutes: 30 }))
+  text(
+    '43. previous best compares the same measure only',
+    '14',
+    String(previousBestFor('bodyweight', vals({ reps: 9 }), [vals({ reps: 10 }), vals({ reps: 5, addedWeightKg: 20 }), vals({ reps: 14 })])),
+  )
+
+  // 44. Worked example: 16 chest sets (4 exercises x 4), 6 forearm (2 x 3),
+  // 6 abs (2 x 3), 30 min cardio, 8 different exercises, 1 record.
+  // By hand: chest 60+20+10+0 = 90, forearms 30, abs 30, cardio 30,
+  // exercise bonuses 8 x 5 = 40, workout 15 + 15 = 30, record 15. Total 265.
+  const worked = runDay([
+    { id: 'chest-a', group: 'chest', kind: 'weighted', values: { weightKg: 100, reps: 5 }, previousBest: 110 },
+    ...sets(3, 'chest-a', 'chest', 'weighted', CHEST_SET),
+    ...sets(4, 'chest-b', 'chest', 'weighted', CHEST_SET),
+    ...sets(4, 'chest-c', 'chest', 'weighted', CHEST_SET),
+    ...sets(4, 'chest-d', 'chest', 'weighted', CHEST_SET),
+    ...sets(3, 'forearm-a', 'forearms', 'weighted', SMALL_SET),
+    ...sets(3, 'forearm-b', 'forearms', 'weighted', SMALL_SET),
+    ...sets(3, 'abs-a', 'abs', 'weighted', SMALL_SET),
+    ...sets(3, 'abs-b', 'abs', 'weighted', SMALL_SET),
+    { id: 'cardio-a', group: 'cardio', kind: 'cardio', values: { minutes: 30 } },
+  ])
+  num('44. worked example (plan estimate 265)', 265, worked.total)
+
+  // 45. Typical session: 5 exercises, 15 sets (3 chest x 3, 1 forearm x 3,
+  // 1 abs x 3), 30 min cardio, no record.
+  // By hand: chest 60 + 3 x 5 = 75, forearms 15, abs 15, cardio 30,
+  // exercise bonuses 5 x 5 = 25, workout 30. Total 190.
+  const typical = runDay([
+    ...sets(3, 'chest-a', 'chest', 'weighted', CHEST_SET),
+    ...sets(3, 'chest-b', 'chest', 'weighted', CHEST_SET),
+    ...sets(3, 'chest-c', 'chest', 'weighted', CHEST_SET),
+    ...sets(3, 'forearm-a', 'forearms', 'weighted', SMALL_SET),
+    ...sets(3, 'abs-a', 'abs', 'weighted', SMALL_SET),
+    { id: 'cardio-a', group: 'cardio', kind: 'cardio', values: { minutes: 30 } },
+  ])
+  num('45. typical 5-exercise, 15-set session + 30 min cardio', 190, typical.total)
+
+  const passed = results.filter((r) => r.pass).length
+  return { results, passed, total: results.length }
+}
+
+function ratingOf(result: LiftResult): number | null {
+  return result.status === 'rated' ? result.rating : null
+}

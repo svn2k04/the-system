@@ -29,8 +29,13 @@
 //
 // The real rank still comes from engine/progression.ts (currently E to A).
 // S, NATIONAL and MONARCH exist here so they can be previewed in Developer Mode.
+//
+// The ladder ORDER and the RankId type live in src/engine/ranks.ts.
+// RankId is re-exported here so existing imports keep working.
 
-export type RankId = 'E' | 'D' | 'C' | 'B' | 'A' | 'S' | 'NATIONAL' | 'MONARCH'
+import type { RankId } from '../engine/ranks'
+
+export type { RankId }
 
 export interface RankAura {
   alpha: number
