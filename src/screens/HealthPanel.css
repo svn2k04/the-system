@@ -4,16 +4,33 @@
   line-height: 1.4;
 }
 
+/* The three cards are a native radio group (fieldset). Reset the fieldset look. */
 .health-cards {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
+.health-legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+/* Each card is a label: the whole card is the tap target. */
 .health-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-height: 44px;
   padding: 14px 16px;
   background: transparent;
   border: 1px solid var(--border);
@@ -22,17 +39,44 @@
   cursor: pointer;
   transition:
     border-color 0.25s ease,
+    background-color 0.25s ease,
     box-shadow 0.25s ease,
     transform 0.15s ease;
 }
 
-.health-card:active:not(:disabled) {
+.health-card:active {
   transform: scale(0.98);
 }
 
-.health-card:disabled {
+.health-cards:disabled .health-card {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.health-cards:disabled .health-card:active {
+  transform: none;
+}
+
+/* The real radio is invisible but still focusable and announced. */
+.health-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.health-card:has(.health-radio:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.health-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
 }
 
 .health-label {
@@ -49,12 +93,26 @@
   line-height: 1.35;
 }
 
+.health-tag {
+  padding: 3px 6px;
+  border: 1px solid currentColor;
+  font-family: var(--font-title);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+}
+
+/* ACTIVE: the state in force now. Solid border, glow, CURRENT tag. */
+.health-tag-current {
+  color: var(--text-main);
+}
+
 .health-selected.health-normal {
   border-color: var(--accent);
   box-shadow: 0 0 16px var(--accent-glow);
 }
 
-.health-selected.health-normal .health-label {
+.health-selected.health-normal .health-label,
+.health-selected.health-normal .health-tag-current {
   color: var(--accent);
 }
 
@@ -63,7 +121,8 @@
   box-shadow: 0 0 16px rgba(255, 179, 71, 0.4);
 }
 
-.health-selected.health-restricted .health-label {
+.health-selected.health-restricted .health-label,
+.health-selected.health-restricted .health-tag-current {
   color: #ffb347;
 }
 
@@ -72,25 +131,54 @@
   box-shadow: 0 0 16px rgba(91, 227, 161, 0.4);
 }
 
-.health-selected.health-recovery .health-label {
+.health-selected.health-recovery .health-label,
+.health-selected.health-recovery .health-tag-current {
   color: #5be3a1;
+}
+
+/* PENDING: chosen but not applied yet. Dashed, faint tint, no glow, SELECTED tag. */
+.health-card.health-pending {
+  border: 1px dashed var(--accent);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+
+.health-pending .health-label {
+  color: var(--text-main);
+}
+
+.health-tag-pending {
+  color: var(--accent);
+  border-style: dashed;
+}
+
+/* The System line and the buttons, directly under the cards. */
+.health-status {
+  margin-top: 12px;
+}
+
+.health-panel .health-pending-line {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: var(--text-main);
+  animation: health-in var(--anim-view) var(--anim-ease) backwards;
+}
+
+.health-pending-name {
+  color: var(--accent);
+}
+
+@keyframes health-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .health-since {
   margin: 14px 0 0 !important;
   font-size: 13px;
-}
-
-.health-confirm {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.health-confirm-text {
-  margin: 0 0 8px !important;
-  color: var(--text-main) !important;
-  font-size: 16px;
 }
 
 .health-warning {
@@ -108,10 +196,14 @@
 .health-buttons {
   display: flex;
   gap: 12px;
+  /* Scrolled into view above the floating dock. KEEP IN SYNC with the
+     dock room in .shell-content (App.css): 84px + the safe area. */
+  scroll-margin-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
 .health-button {
   flex: 1;
+  min-height: 44px;
   padding: 12px 8px;
   background: transparent;
   border: 1px solid var(--accent);
@@ -124,8 +216,13 @@
   transition: transform 0.15s ease;
 }
 
-.health-button:active {
+.health-button:active:not(:disabled) {
   transform: scale(0.96);
+}
+
+.health-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .health-button-dim {
@@ -135,4 +232,20 @@
 
 .health-panel {
   margin-bottom: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .health-card,
+  .health-button {
+    transition: none;
+  }
+
+  .health-card:active,
+  .health-button:active:not(:disabled) {
+    transform: none;
+  }
+
+  .health-panel .health-pending-line {
+    animation: none;
+  }
 }
