@@ -81,6 +81,171 @@
   letter-spacing: 0.1em;
 }
 
+/* ---- Strength and rank requirements (batch 2, step 9) ----
+   No animation. ".status-panel .x" (0,2,0) beats ".panel p" (0,1,1),
+   so no !important is needed. */
+
+.status-sub {
+  margin: 22px 0 8px;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+
+.status-panel .status-note {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.status-alert {
+  margin-top: 12px;
+  padding: 2px 12px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+}
+
+.status-alert .status-note:first-child {
+  color: var(--text-main);
+}
+
+.status-reqs {
+  margin: 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-req {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.status-req dt {
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: var(--text-dim);
+}
+
+.status-req dd {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--text-main);
+  text-align: right;
+}
+
+.status-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  font-family: var(--font-title);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  color: var(--text-dim);
+  vertical-align: middle;
+}
+
+.status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+}
+
+.status-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.status-item-name {
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.status-line {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.status-item-head + .status-line {
+  color: var(--text-main);
+}
+
+.status-more {
+  margin-top: 16px;
+}
+
+/* list-item keeps the native open/close triangle (flex would hide it). */
+.status-more summary {
+  display: list-item;
+  min-height: 44px;
+  padding: 14px 12px;
+  line-height: 16px;
+  border: 1px solid var(--border);
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.status-more summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.status-more[open] summary {
+  margin-bottom: 4px;
+}
+
+.status-more .status-list {
+  margin-top: 10px;
+}
+
+.status-panel .status-credit {
+  margin: 16px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.status-panel .status-credit + .status-credit {
+  margin-top: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xp-fill {
     animation: none;

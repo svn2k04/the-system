@@ -27,8 +27,8 @@
 // The top ranks are red, like the error colour: errors are therefore also
 // marked by shape (a left bar and a "!"; see index.css), not colour alone.
 //
-// The real rank still comes from engine/progression.ts (currently E to A).
-// S, NATIONAL and MONARCH exist here so they can be previewed in Developer Mode.
+// The real rank still comes from engine/progression.ts (E to MONARCH).
+// Every tier can also be previewed in Developer Mode.
 //
 // The ladder ORDER and the RankId type live in src/engine/ranks.ts.
 // RankId is re-exported here so existing imports keep working.

@@ -25,7 +25,9 @@ import {
   strengthRating,
   thresholdsAt,
 } from '../engine/strength'
-import type { LiftResult, StrengthSet } from '../engine/strength'
+import type { GateResult, LiftResult, StrengthSet } from '../engine/strength'
+import { formatRating, summarizeStrength } from '../engine/strengthSummary'
+import type { OtherExerciseLine, SummarySet } from '../engine/strengthSummary'
 import {
   LEVEL_RANKS,
   getLevelProgress,
@@ -836,6 +838,155 @@ export function runEngineSelfCheck(): CheckReport {
     '55. HIGHEST_DAILY_CAP_EVER is at least the current daily cap',
     'yes',
     HIGHEST_DAILY_CAP_EVER >= XP_RULES.dailyCap ? 'yes' : 'NO',
+  )
+
+  // 56+. Strength summary for STATUS (summarizeStrength). Synthetic sets only:
+  // 80 kg bodyweight (81.6 kg for pull-ups, the 180 lb row), synthetic times.
+  const SQUAT_ID = STRENGTH_STANDARDS.squat.exerciseId
+  const DAY_MS = 86_400_000
+  const sumSet = (
+    exerciseId: string,
+    loggedAt: number,
+    fields: Partial<SetValues> & { bodyweightKg?: number | null } = {},
+  ): SummarySet => ({
+    ...makeSet(exerciseId, {}),
+    loggedAt,
+    seconds: null,
+    minutes: null,
+    ...fields,
+  })
+  const pillarText = (g: GateResult) =>
+    (['push', 'pull', 'legs'] as const)
+      .map((p) => `${p} ${fmt(g.pillars[p].rating)} (${g.pillars[p].fromLift ?? 'none'})`)
+      .join(', ')
+  const personalText = (line: OtherExerciseLine | undefined) => {
+    if (!line) {
+      return 'missing'
+    }
+    if (line.basis !== 'personal') {
+      return line.basis
+    }
+    return `personal ${fmt(line.rating)}, ${line.atCap ? 'at cap' : 'not at cap'}${line.ratioPending ? ', ratio pending' : ''}`
+  }
+
+  const empty = summarizeStrength([])
+  const notLogged = MAIN_LIFTS.filter((l) => empty.lifts[l].status === 'not-logged').length
+  text(
+    '56. no sets: every lift not logged, gate E, all pillars unproven',
+    'not-logged x6, gate 0 (E), unproven push,pull,legs, others 0',
+    `not-logged x${notLogged}, gate ${fmt(empty.gate.rating)} (${empty.gate.rank}), unproven ${empty.gate.unproven.join(',')}, others ${empty.others.length}`,
+  )
+
+  const noBw = summarizeStrength([sumSet(BENCH_ID, T0, { weightKg: 100, reps: 1, bodyweightKg: null })])
+  const noBwBench = noBw.lifts.bench
+  text(
+    '57. bench 100 x 1 without a bodyweight: not rated, gate E',
+    'no-bodyweight, 1 without bodyweight, gate E',
+    `${noBwBench.status}, ${noBwBench.status === 'not-logged' ? '-' : noBwBench.skipped.noBodyweight} without bodyweight, gate ${noBw.gate.rank}`,
+  )
+
+  const typo58 = sumSet(BENCH_ID, T0, { weightKg: 300, reps: 1, bodyweightKg: 80 })
+  const typoSummary = summarizeStrength([typo58])
+  const typoBench = typoSummary.lifts.bench
+  text(
+    '58. bench 300 x 1 at 80 kg: NOT COUNTED (unverified), push unproven',
+    `no-valid-set, 1 unverified (set ${typo58.id}), push unproven yes`,
+    `${typoBench.status}, ${typoBench.status === 'not-logged' ? '-' : `${typoBench.skipped.unverified} unverified (set ${typoBench.skipped.unverifiedSetIds.join(',')})`}, push unproven ${typoSummary.gate.unproven.includes('push') ? 'yes' : 'no'}`,
+  )
+
+  const older59 = sumSet(BENCH_ID, T0, { weightKg: 98, reps: 1, bodyweightKg: 80 })
+  const newer59 = sumSet(BENCH_ID, T0 + DAY_MS, { weightKg: 75, reps: 1, bodyweightKg: 80 })
+  const bestEver59 = summarizeStrength([older59, newer59]).lifts.bench
+  text(
+    '59. bench 98 x 1 then a weaker 75 x 1: the best ever counts',
+    `rated 3 (B) from set ${older59.id}`,
+    bestEver59.status === 'rated'
+      ? `rated ${fmt(bestEver59.rating)} (${bestEver59.rank}) from set ${bestEver59.setId}`
+      : bestEver59.status,
+  )
+
+  const bench60 = sumSet(BENCH_ID, T0, { weightKg: 98, reps: 1, bodyweightKg: 80 })
+  const pull60 = sumSet(PULLUP_ID, T0, { reps: 10, bodyweightKg: 81.6 })
+  const squat60 = sumSet(SQUAT_ID, T0, { weightKg: 101, reps: 1, bodyweightKg: 80 })
+  const three = summarizeStrength([bench60, pull60, squat60]).gate
+  text(
+    '60. bench 98 x 1, pull-up 10 reps at 81.6 kg, squat 101 x 1: gate = lowest pillar',
+    'push 3 (bench), pull 2.5 (pullup), legs 2 (squat), gate 2 (C), unproven none',
+    `${pillarText(three)}, gate ${fmt(three.rating)} (${three.rank}), unproven ${three.unproven.join(',') || 'none'}`,
+  )
+
+  const two = summarizeStrength([bench60, pull60]).gate
+  text(
+    '61. the same without the squat: legs unproven holds the gate at E',
+    'legs unproven, gate 0 (E)',
+    `${two.unproven.join(',')} unproven, gate ${fmt(two.rating)} (${two.rank})`,
+  )
+
+  const injected = (id: string): ExerciseScoring =>
+    id === 'dumbbell-bench-press'
+      ? { basis: 'estimated', relatedLift: 'bench', ratio: 1, bodyweightShare: null, source: 'SYNTHETIC TEST' }
+      : scoringFor(id)
+  const est = summarizeStrength(
+    [sumSet('dumbbell-bench-press', T0, { weightKg: 200, reps: 1, bodyweightKg: 80 })],
+    injected,
+  ).others[0]
+  text(
+    '62. estimated (injected ratio 1), 200 x 1 at 80 kg: raw 7, capped at 5',
+    'estimated, rated 5 (S), capped',
+    est?.basis === 'estimated' && est.result.status === 'rated'
+      ? `estimated, rated ${fmt(est.result.rating)} (${est.result.rank}), ${est.result.capped ? 'capped' : 'not capped'}`
+      : est
+        ? `${est.basis}${est.basis === 'estimated' ? ' ' + est.result.status : ''}`
+        : 'missing',
+  )
+
+  const dumbbellCurls = [
+    sumSet('dumbbell-curl', T0, { weightKg: 20, reps: 1 }),
+    sumSet('dumbbell-curl', T0 + DAY_MS, { weightKg: 22, reps: 1 }),
+  ]
+  text(
+    '63. dumbbell curl 20 x 1 then 22 x 1: personal 1 + (1.1 - 1) / 0.1',
+    'personal 2, not at cap',
+    personalText(summarizeStrength(dumbbellCurls).others[0]),
+  )
+
+  const barbellCurls = [
+    sumSet('barbell-curl', T0, { weightKg: 20, reps: 1 }),
+    sumSet('barbell-curl', T0 + DAY_MS, { weightKg: 30, reps: 1 }),
+  ]
+  text(
+    '64. barbell curl 20 x 1 then 30 x 1: raw 6, personal cap 3',
+    'personal 3, at cap',
+    personalText(summarizeStrength(barbellCurls).others[0]),
+  )
+
+  const dips = [
+    sumSet('chest-dip', T0, { reps: 10 }),
+    sumSet('chest-dip', T0 + DAY_MS, { reps: 11 }),
+  ]
+  text(
+    '65. chest dips 10 then 11 reps (real scoring, ratio null): personal, ratio pending',
+    'personal 2, not at cap, ratio pending',
+    personalText(summarizeStrength(dips).others[0]),
+  )
+
+  const mixed66 = summarizeStrength([
+    ...dumbbellCurls,
+    ...barbellCurls,
+    ...dips,
+    sumSet('treadmill-run', T0, { minutes: 30 }),
+    sumSet('no-such-exercise', T0, { weightKg: 50, reps: 5 }),
+  ])
+  text(
+    '66. other exercises: sorted by name, cardio and unknown ids left out',
+    'Barbell Curl, Chest Dip, Dumbbell Curl',
+    mixed66.others.map((line) => line.name).join(', '),
+  )
+
+  text(
+    '67. formatRating rounds down to one decimal (noise-safe)',
+    '2.9, 3.0, 0.0',
+    [formatRating(2.97), formatRating(1 + (1.2 - 1) / 0.1), formatRating(0)].join(', '),
   )
 
   const passed = results.filter((r) => r.pass).length
