@@ -7,6 +7,16 @@
   margin: 0 auto;
 }
 
+/* iPhone home-screen app only: make every page at least 1px taller than the
+   screen, so the document is always scrollable. iOS otherwise places the
+   fixed dock against a too-short viewport on short pages. */
+@media (display-mode: standalone) and (pointer: coarse) {
+  .shell {
+    min-height: calc(100vh + 1px); /* fallback for older iOS */
+    min-height: calc(100lvh + 1px);
+  }
+}
+
 /* Boot flash on the shell's children, not on .shell itself: a filter on an
    ancestor would make the fixed tab bar stick to the page instead of the
    screen. 'backwards' leaves no filter behind once the animation ends.
