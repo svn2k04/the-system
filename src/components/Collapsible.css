@@ -8,11 +8,12 @@
   margin: 0;
 }
 
-/* Where an opened section lands: just below the status bar, and never
-   behind the dock (KEEP IN SYNC with .shell-content: 84px + safe area).
-   Collapsible.tsx reads both values, so they live only here. */
+/* Where an opened section lands: 12px below the pinned header (the header
+   itself comes from html scroll-padding-top in index.css; Collapsible.tsx
+   adds both), and never behind the dock (KEEP IN SYNC with .shell-content:
+   84px + safe area). */
 .collapsible {
-  scroll-margin-top: calc(env(safe-area-inset-top) + 12px);
+  scroll-margin-top: 12px;
   scroll-margin-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 

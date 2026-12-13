@@ -5,6 +5,9 @@
   min-height: 100dvh;
   max-width: 520px;
   margin: 0 auto;
+  /* Room for the pinned header (src/screens/SystemHeader.css). Padding, not a
+     transform: the dock's fixed positioning is unaffected. */
+  padding-top: var(--header-height);
 }
 
 /* iPhone home-screen app only: make every page at least 1px taller than the

@@ -32,7 +32,20 @@
   --anim-fill: 1.6s; /* XP bar filling up */
   --anim-awaken: 1.1s; /* first-start Awakening lines */
   --anim-tab: 0.4s; /* active-tab pill gliding in the dock */
-  --anim-collapse: 0.55s; /* opening and closing a collapsible section (height + chevron); 0s = instant */
+  --anim-collapse: 0.35s; /* opening and closing a collapsible section (height + chevron + the scroll glide, which reads it from the CSS); 0s = instant */
+
+  /* Pinned header (src/screens/SystemHeader.css). ONE source for its height:
+     .shell reserves it, html scroll-padding keeps scrolling below it. */
+  --island-gap: 11px; /* how far the safe area reaches below the Dynamic Island */
+  --header-gap: 36px; /* above the title: keeps it below the blur band iOS draws
+                         under the status bar in the installed app. Do not lower
+                         it without a phone screenshot. */
+  --header-body: 50px; /* title row 16 + gap 10 + chip row 14 + bottom 10.
+                          KEEP IN SYNC with .sys-row, .sys-meta and the
+                          header's padding-bottom. */
+  --header-height: calc(
+    max(0px, env(safe-area-inset-top) - var(--island-gap)) + var(--header-gap) + var(--header-body)
+  );
 }
 
 * {
@@ -44,6 +57,12 @@ body,
 #root {
   margin: 0;
   min-height: 100%;
+}
+
+/* Scrolling (scrollIntoView, keyboard focus, find) never ends under the
+   pinned header. Not a forbidden property: the dock's layout is unaffected. */
+html {
+  scroll-padding-top: var(--header-height);
 }
 
 /* An app, not a web page: no text selection on click-and-hold or drag, and

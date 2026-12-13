@@ -50,6 +50,26 @@ function transitionMs(element: HTMLElement): number {
   return first.endsWith('ms') ? value : value * 1000
 }
 
+// Height of the pinned header, from html scroll-padding-top (index.css). That
+// computes to plain px ("86px") in current browsers; if a browser ever reports
+// it unresolved (NaN) or 0, measure the header itself, so the glide can never
+// land under it.
+function pinnedHeaderOffset(): number {
+  const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+  if (Number.isFinite(padding) && padding > 0) {
+    return padding
+  }
+  const header = document.querySelector('.sys-header')
+  return header ? header.getBoundingClientRect().bottom : 0
+}
+
+// Where a section's top should land: below the pinned header plus the
+// section's own gap (scroll-margin-top), the same two values scrollIntoView
+// adds up itself.
+function topGapOf(element: HTMLElement): number {
+  return pinnedHeaderOffset() + (parseFloat(getComputedStyle(element).scrollMarginTop) || 0)
+}
+
 // CSS 'ease' = cubic-bezier(0.25, 0.1, 0.25, 1), so the scroll moves exactly
 // like the height. KEEP IN SYNC with the 'ease' of .collapsible-body in Collapsible.css.
 function cssEase(t: number): number {
@@ -222,7 +242,7 @@ function Collapsible({
     }
     scrollOnOpenRef.current = false
     const style = getComputedStyle(root)
-    const topGap = parseFloat(style.scrollMarginTop) || 0
+    const topGap = topGapOf(root)
     const bottomLimit = window.innerHeight - (parseFloat(style.scrollMarginBottom) || 0)
     const rect = root.getBoundingClientRect()
     // .collapsible-inner clips while opening, so its scrollHeight is the full
@@ -275,7 +295,7 @@ function Collapsible({
         return
       }
       const style = getComputedStyle(element)
-      const topLimit = parseFloat(style.scrollMarginTop) || 0
+      const topLimit = topGapOf(element)
       const bottomLimit = window.innerHeight - (parseFloat(style.scrollMarginBottom) || 0)
       const rect = element.getBoundingClientRect()
       if (rect.top <= topLimit) {

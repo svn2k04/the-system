@@ -4,27 +4,35 @@
    of its own (the boot flash comes from .shell-header in App.css).
    HARD RULE: the header is a sibling of the dock (.tab-bar), never an
    ancestor. No transform, filter, will-change, perspective, contain or
-   clip-path is used anywhere in the header. */
+   clip-path is used anywhere in the header.
+   Pinned with position: fixed like the dock; a sibling of the dock, never an
+   ancestor. Its height is --header-height (index.css), together with
+   --island-gap (how far the safe area reaches below the Dynamic Island) and
+   --header-gap (space above the title, below the iOS status-bar blur band;
+   on an iPhone 17 Pro, 36px puts the title centre at ~93pt). */
 
 .sys-header {
-  /* How far the safe area reaches below the iPhone Dynamic Island. Subtracted
-     so --header-gap measures from the bottom of the island. Tune this one
-     number after checking a screenshot on the phone. */
-  --island-gap: 11px;
-  /* Space above the title. Large enough to keep the title below the soft
-     blur band iOS draws under the status bar in the installed app (on an
-     iPhone 17 Pro, 36px puts its centre at ~93pt). Do not lower it. */
-  --header-gap: 36px;
-  /* Space between the title and the XP line. Deliberately smaller than the
-     space above: the title and its line read as one unit, so the gaps are
-     no longer equal. */
-  --line-gap: 16px;
-  padding: 0 16px 12px;
+  /* Space between the title and the chip row. */
+  --line-gap: 10px;
+  position: fixed;
+  top: 0;
+  /* Same column as .shell, centred like the dock (never with transform). */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  max-width: 520px;
+  z-index: 10; /* above content; any future overlay must be higher */
+  height: var(--header-height);
+  padding: 0 16px 10px;
   padding-top: calc(max(0px, env(safe-area-inset-top) - var(--island-gap)) + var(--header-gap));
+  /* Opaque: scrolled content disappears cleanly underneath. No blur. */
+  background: var(--bg-deep);
+  box-shadow: 0 10px 14px -10px rgba(0, 0, 0, 0.85);
 }
 
 /* Three columns: equal sides, so the title is always exactly centred. */
 .sys-row {
+  height: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -110,14 +118,41 @@
   right: 0;
 }
 
+/* Rank chip · XP line · level chip. The line takes the space left over and
+   may shrink to nothing; the chips never wrap. */
+.sys-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  height: 14px;
+  margin-top: var(--line-gap);
+}
+
+.sys-chip {
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 9px;
+  line-height: 12px;
+  letter-spacing: 0.15em;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+/* Rank: accent text, trim-coloured frame (gold on NATIONAL and MONARCH). */
+.sys-chip-rank {
+  border-color: rgba(var(--trim-rgb, var(--accent-rgb)), var(--trim-line-alpha, 0.35));
+  color: var(--accent);
+}
+
 /* XP line: faint rank-colour track, filled part soft to bright with a glow,
-   ending in a small bright head at the progress point. */
+   ending in a small bright head at the progress point. A grid cell of
+   .sys-meta, so it has no width of its own. */
 .sys-xp {
   position: relative;
-  width: 66%;
-  max-width: 260px;
   height: 2px;
-  margin: var(--line-gap) auto 0;
   border-radius: 1px;
   background: rgba(var(--accent-rgb), 0.3);
 }

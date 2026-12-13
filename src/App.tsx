@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import './App.css'
+import { getRankTheme } from './data/rankThemes'
 import type { RankId } from './data/rankThemes'
 import DevPanel from './dev/DevPanel'
 import { TRIAL_CEILING_THIS_BATCH, getLevelProgress, hunterRank } from './engine/progression'
@@ -57,6 +58,8 @@ function App() {
   // Real rank = the lowest of level rank, strength gate and trial ceiling.
   // The strength gate is not connected yet (batch 2, step 9): until then it
   // counts as unproven (E). The trial ceiling is E until batch 3.
+  // The pinned header now SHOWS this rank (chip): in batch 3 it MUST use the
+  // strength store like STATUS, or the header and STATUS would disagree.
   const realRank: RankId = hunter
     ? hunterRank({ level: hunter.level, gateRank: 'E', trialCeiling: TRIAL_CEILING_THIS_BATCH })
     : 'E'
@@ -132,7 +135,11 @@ function App() {
 
   return (
     <div className="shell">
-      <SystemHeader fraction={headerProgress ? headerProgress.fraction : null} />
+      <SystemHeader
+        fraction={headerProgress ? headerProgress.fraction : null}
+        level={headerProgress ? headerProgress.level : null}
+        rankName={hunter ? getRankTheme(activeRank).name : null}
+      />
 
       <UpdateBanner />
 
