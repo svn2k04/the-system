@@ -86,6 +86,14 @@ function App() {
     onCommit: (index) => setTab(TABS[index].id),
   })
 
+  // Every tab change starts at the very top, BEFORE the new tab is painted
+  // (layout effect: no frame with the old position). Covers tap, keyboard and
+  // the dock pill drag, which all end in setTab. A hook: it must run before
+  // the early returns below.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [tab])
+
   if (status === 'loading') {
     return (
       <div className="boot-message" role="status" aria-label="Loading">
@@ -108,6 +116,18 @@ function App() {
   }
 
   const current = TABS.find((t) => t.id === tab)
+
+  // Tapping (or Enter/Space on) the tab that is already open: glide to the
+  // top (instant under reduced motion). Another tab: switch; the layout
+  // effect above puts it at the top.
+  function selectTab(id: Tab) {
+    if (id === tab) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+      return
+    }
+    setTab(id)
+  }
 
   let content
   if (tab === 'status' && profile) {
@@ -159,7 +179,7 @@ function App() {
             key={t.id}
             type="button"
             className={i === tabIndex ? 'tab active' : 'tab'}
-            onClick={() => setTab(t.id)}
+            onClick={() => selectTab(t.id)}
           >
             {t.label}
           </button>

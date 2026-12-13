@@ -2,6 +2,7 @@ import Dexie from 'dexie'
 import { create } from 'zustand'
 import { EXERCISES_BY_ID } from '../data'
 import { awardForNewSet } from '../engine/award'
+import { sumCardioMinutes } from '../engine/stats'
 import type { XpBreakdown } from '../engine/xp'
 import { db } from '../storage/db'
 import type { SetRecord } from '../storage/db'
@@ -93,6 +94,20 @@ export async function readTodayHunterXp(): Promise<number | null> {
   try {
     const awards = await db.xpAwards.where('localDate').equals(toLocalDate(Date.now())).toArray()
     return awards.reduce((sum, award) => sum + award.hunter, 0)
+  } catch {
+    return null
+  }
+}
+
+// Read only. Lifetime totals for the stats hex: cardio minutes (all sets) and
+// distinct days with a logged set (award ledger, from its localDate index).
+// null if they cannot be read. Writes nothing.
+export async function readStatsTotals(): Promise<{ cardioMinutes: number; trainingDays: number } | null> {
+  try {
+    return await db.transaction('r', [db.sets, db.xpAwards], async () => ({
+      cardioMinutes: sumCardioMinutes(await db.sets.toArray()),
+      trainingDays: (await db.xpAwards.orderBy('localDate').uniqueKeys()).length,
+    }))
   } catch {
     return null
   }

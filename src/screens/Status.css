@@ -93,14 +93,87 @@
   margin: 4px 0 14px;
 }
 
+/* The left column is a size container, so the stats hex can show or hide by
+   the column's REAL width (a leaf inside the card, never a dock ancestor). */
 .hunter-main {
   position: relative;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
   min-width: 0;
+  container-type: inline-size;
+}
+
+/* Narrow (default): the level block alone, as before; the hex is hidden. */
+.hunter-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'lvblock' 'rank';
+  justify-items: start;
+  align-items: end;
+  row-gap: 4px;
+}
+
+.hunter-block .stats-hex {
+  display: none;
+  grid-area: hex;
+  justify-self: end;
+}
+
+/* "LV" directly above the numeral, 4px apart (as before the hex). */
+.hunter-lvblock {
+  grid-area: lvblock;
+  display: grid;
+  justify-items: start;
+  row-gap: 4px;
+  min-width: 0;
+}
+
+.hunter-rank {
+  grid-area: rank;
+}
+
+/* Wide (column at least 130px): "LV" + numeral on the left and the hex on the
+   right, both centred on the same midline; the chip below, full width.
+   Never squeezed: below 130px the hex is simply hidden. */
+@container (min-width: 130px) {
+  .hunter-block {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'lvblock hex' 'rank rank';
+    column-gap: 8px;
+  }
+
+  /* A 76px hex (overrides the 96px default in StatsHex.css): its labels show
+     at about 6.8px and still fit inside the 100 x 100 box. */
+  .hunter-block .stats-hex {
+    display: block;
+    width: 76px;
+    align-self: center;
+  }
+
+  .hunter-lvblock {
+    align-self: center;
+  }
+
+  /* 4px row gap + 4px = 8px under the row. (0,2,0) so it beats the later
+     base .hunter-rank rule. */
+  .hunter-block .hunter-rank {
+    margin-top: 4px;
+  }
+
+  /* The numeral never runs under the hex: never larger than the base size,
+     and at most (column - 76px hex - 8px gap) wide. Measured Orbitron 700:
+     widest digit 0.834em + 0.04em spacing = 0.874em, rounded up to 0.875em
+     per digit. 100cqi = the .hunter-main container's width. */
+  .hunter-lv[data-digits='1'] {
+    font-size: min(clamp(38px, 13.5vw, 56px), calc((100cqi - 84px) / 0.875));
+  }
+
+  .hunter-lv[data-digits='2'] {
+    font-size: min(clamp(38px, 13.5vw, 56px), calc((100cqi - 84px) / 1.75));
+  }
+
+  .hunter-lv[data-digits='3'] {
+    font-size: min(clamp(38px, 13.5vw, 56px), calc((100cqi - 84px) / 2.625));
+  }
 }
 
 .hunter-lv-label {

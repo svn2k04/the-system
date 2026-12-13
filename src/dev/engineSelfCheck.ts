@@ -38,6 +38,14 @@ import {
 } from '../engine/progression'
 import { RANK_LADDER } from '../engine/ranks'
 import { previousBestFor, prScore, xpForSet } from '../engine/xp'
+import {
+  computeStats,
+  disciplineStat,
+  enduranceStat,
+  statsLabel,
+  strengthStat,
+  sumCardioMinutes,
+} from '../engine/stats'
 import { plausibilityForSet } from '../engine/strength'
 import { awardForNewSet } from '../engine/award'
 import type { EarlierSet } from '../engine/award'
@@ -987,6 +995,56 @@ export function runEngineSelfCheck(): CheckReport {
     '67. formatRating rounds down to one decimal (noise-safe)',
     '2.9, 3.0, 0.0',
     [formatRating(2.97), formatRating(1 + (1.2 - 1) / 0.1), formatRating(0)].join(', '),
+  )
+
+  // ---- Hunter stats (src/engine/stats.ts). Expected values worked out by
+  // hand from the formulas: floor(clamp(f) x 100), square roots below. ----
+
+  // 68. STR = average pillar rating / 7. (2.5 + 1 + 0) / 3 / 7 = 0.16667.
+  num('68. STR pillars 2.5 / 1 / 0', 16, strengthStat({ push: 2.5, pull: 1, legs: 0 }))
+  num('68. STR pillars 3.5 / 3.5 / 3.5', 50, strengthStat({ push: 3.5, pull: 3.5, legs: 3.5 }))
+  num('68. STR pillars 7 / 7 / 7', 100, strengthStat({ push: 7, pull: 7, legs: 7 }))
+  num('68. STR with no summary', 0, strengthStat(null))
+  num('68. STR pillars 9 / 9 / 9 (clamped to 7)', 100, strengthStat({ push: 9, pull: 9, legs: 9 }))
+
+  // 69. END = sqrt(min(minutes, 6000) / 6000): sqrt(0.01) = 0.1, sqrt(0.1) = 0.31623, sqrt(0.25) = 0.5.
+  list(
+    '69. END minutes 0 / 60 / 600 / 1500 / 6000 / 12000',
+    [0, 10, 31, 50, 100, 100],
+    [0, 60, 600, 1500, 6000, 12000].map(enduranceStat),
+  )
+  list('69. END minutes -5 and NaN', [0, 0], [-5, NaN].map(enduranceStat))
+
+  // 70. DIS = sqrt(min(days, 730) / 730): sqrt(7/730) = 0.09792, sqrt(30/730) = 0.20272, sqrt(183/730) = 0.50068.
+  list(
+    '70. DIS days 0 / 7 / 30 / 183 / 730 / 1000',
+    [0, 9, 20, 50, 100, 100],
+    [0, 7, 30, 183, 730, 1000].map(disciplineStat),
+  )
+
+  // 71. Cardio minutes: only positive numbers count (30 + 45).
+  num(
+    '71. sumCardioMinutes: 30, null, 45, missing, -3, NaN',
+    75,
+    sumCardioMinutes([{ minutes: 30 }, { minutes: null }, { minutes: 45 }, {}, { minutes: -3 }, { minutes: NaN }]),
+  )
+
+  // 72 to 74. Full stats: pillars 2.5 / 1 / 0, 600 cardio minutes, 30 days.
+  const stats72 = computeStats({ pillars: { push: 2.5, pull: 1, legs: 0 }, cardioMinutes: 600, trainingDays: 30 })
+  list(
+    '72. computeStats values STR, END, DIS, VIT, FOC, WIS',
+    [16, 31, 20, 0, 0, 0],
+    stats72.map((stat) => stat.value),
+  )
+  text(
+    '73. locked stats',
+    'vit,foc,wis',
+    stats72.filter((stat) => stat.locked).map((stat) => stat.id).join(','),
+  )
+  text(
+    '74. statsLabel',
+    'Stats: Strength 16 of 100, Endurance 31 of 100, Discipline 20 of 100; Vitality locked, Focus locked, Wisdom locked',
+    statsLabel(stats72),
   )
 
   const passed = results.filter((r) => r.pass).length

@@ -1,0 +1,74 @@
+/* Stats hexagon on the STATUS Hunter card (src/components/StatsHex.tsx).
+   Theme variables only. At most a one-time opacity fade-in of the shape: no
+   loop, no transform, no filter. Nothing here touches .tab-bar or its
+   ancestors. */
+
+.stats-hex {
+  width: 96px;
+  flex: 0 0 auto;
+}
+
+.stats-hex svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.stats-ring,
+.stats-spoke {
+  fill: none;
+  stroke: rgba(var(--accent-rgb), 0.18);
+  stroke-width: 0.6;
+}
+
+.stats-shape {
+  fill: rgba(var(--accent-rgb), 0.22);
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.stats-dot {
+  fill: var(--accent);
+}
+
+.stats-shape,
+.stats-dot {
+  animation: stats-in var(--anim-panel) var(--anim-ease) both;
+}
+
+.stats-label {
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 9px; /* SVG units: the box is 100 wide, so about 8.6px at 96px */
+  letter-spacing: 0.06em;
+  fill: var(--text-main);
+}
+
+/* Locked stats: dim label and a short dash at the outer ring, no value. */
+.stats-label-locked {
+  fill: var(--text-dim);
+  opacity: 0.55;
+}
+
+.stats-lock {
+  stroke: var(--text-dim);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+
+@keyframes stats-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stats-shape,
+  .stats-dot {
+    animation: none;
+  }
+}

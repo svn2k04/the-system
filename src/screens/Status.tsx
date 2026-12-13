@@ -24,7 +24,9 @@ import type { LiftResult, Pillar, SkipCounts } from '../engine/strength'
 import { formatRating, ratingTierName } from '../engine/strengthSummary'
 import type { OtherExerciseLine } from '../engine/strengthSummary'
 import { useStrengthStore } from '../store/strengthStore'
-import { readTodayHunterXp } from '../store/logStore'
+import { readStatsTotals, readTodayHunterXp } from '../store/logStore'
+import { computeStats } from '../engine/stats'
+import StatsHex from '../components/StatsHex'
 import { useRankPreview } from '../theme/rankTheme'
 import Collapsible from '../components/Collapsible'
 import HunterAvatar from '../components/HunterAvatar'
@@ -221,6 +223,35 @@ function Status({ profile }: StatusProps) {
     }
   }, [])
 
+  // Lifetime totals for the stats hex: read only, every time STATUS opens.
+  const [totals, setTotals] = useState<{ cardioMinutes: number; trainingDays: number } | null>(null)
+  useEffect(() => {
+    let active = true
+    void readStatsTotals().then((value) => {
+      if (active) {
+        setTotals(value)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // REAL data only (never the dev preview). null = the empty grid (loading or
+  // not readable; no error text).
+  const stats =
+    summary && totals
+      ? computeStats({
+          pillars: {
+            push: summary.gate.pillars.push.rating,
+            pull: summary.gate.pillars.pull.rating,
+            legs: summary.gate.pillars.legs.rating,
+          },
+          cardioMinutes: totals.cardioMinutes,
+          trainingDays: totals.trainingDays,
+        })
+      : null
+
   const hunter = getLevelProgress(profile.hunterXp)
   const physical = getLevelProgress(profile.physicalXp)
   const gateRank: RankId = summary ? summary.gate.rank : 'E' // unproven until read
@@ -260,14 +291,21 @@ function Status({ profile }: StatusProps) {
         <h2>HUNTER LEVEL</h2>
         <div className="hunter-top">
           <div className="hunter-main">
-            <span className="hunter-lv-label" aria-hidden="true">
-              LV
-            </span>
-            <span className="hunter-lv">
-              <span className="hunter-sr">LEVEL </span>
-              {hunter.level}
-            </span>
-            <span className="hunter-rank">RANK {rankName(reqs.rank)}</span>
+            <div className="hunter-block">
+              <StatsHex stats={stats} />
+              {/* "LV" + numeral as one block; data-digits lets the CSS shrink
+                  the numeral so it fits beside the hex (wide layout only). */}
+              <span className="hunter-lvblock">
+                <span className="hunter-lv-label" aria-hidden="true">
+                  LV
+                </span>
+                <span className="hunter-lv" data-digits={String(hunter.level).length}>
+                  <span className="hunter-sr">LEVEL </span>
+                  {hunter.level}
+                </span>
+              </span>
+              <span className="hunter-rank">RANK {rankName(reqs.rank)}</span>
+            </div>
           </div>
           {/* The REAL rank; in the dev build only, the previewed rank. */}
           <HunterAvatar
