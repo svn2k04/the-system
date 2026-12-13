@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import './LogWorkout.css'
 import { EXERCISES_BY_ID } from '../data'
 import type { ExerciseKind } from '../data/exerciseTypes'
+import { getLevelProgress } from '../engine/progression'
+import { XP_RULES } from '../engine/xp'
+import type { XpBreakdown } from '../engine/xp'
 import type { PlanDay, SetRecord } from '../storage/db'
 import { SET_LIMITS } from '../storage/logRules'
 import type { SetField, SetInput } from '../storage/logRules'
 import { PLAN_DAYS, dayLabel } from '../storage/planRules'
 import { useHealthStore } from '../store/healthStore'
-import { useLogStore } from '../store/logStore'
+import { readDayTrainingXp, useLogStore } from '../store/logStore'
 import { usePlanStore } from '../store/planStore'
+import { useProfileStore } from '../store/profileStore'
 
 const KIND_LABELS: Record<ExerciseKind, string> = {
   weighted: 'WEIGHTED',
@@ -55,9 +59,52 @@ const EMPTY_FORM: Form = { weightKg: '', reps: '', addedWeightKg: '', seconds: '
 
 const EARLIER_COUNT = 5
 const DELETE_CONFIRM_MS = 3000
-const SUCCESS_MS = 3000
+const FEEDBACK_MS = 4000 // the XP block starts to fade after this
+const FEEDBACK_FADE_MS = 400 // the fade itself; matches --anim-view in index.css
 const AFTER_SAVE_LOCK_MS = 400 // after a successful save, ignore further taps briefly (a bouncing double tap)
 const CONFIRM_MIN_MS = 400 // a delete confirmation tap must come at least this long after arming
+
+// What the last successful log earned, shown under LOG SET for a few seconds.
+interface Feedback {
+  setId: number
+  breakdown: XpBreakdown
+  unverified: boolean // the typo guard flagged the set (no record bonus)
+  isCardio: boolean
+  daySum: number | null // today's training XP after this set; null = could not be read
+  levelReached: number | null // the new Hunter Level, only when this set raised it
+  leaving: boolean // fading out
+}
+
+const XP_PART_LABELS: [keyof XpBreakdown, string][] = [
+  ['setXp', 'SET'],
+  ['exerciseXp', 'NEW EXERCISE'],
+  ['workoutXp', 'WORKOUT BONUS'],
+  ['cardioXp', 'CARDIO'],
+  ['prXp', 'RECORD'],
+]
+
+// Only the parts that gave something, e.g. "SET 10 · NEW EXERCISE 5".
+function xpParts(breakdown: XpBreakdown): string[] {
+  return XP_PART_LABELS.filter(([key]) => breakdown[key] > 0).map(
+    ([key, label]) => `${label} ${breakdown[key]}`,
+  )
+}
+
+// Why a set earned less or nothing, or null when there is nothing to say.
+function limitNote(feedback: Feedback): string | null {
+  if (feedback.daySum !== null && feedback.daySum >= XP_RULES.dailyCap) {
+    return 'DAILY TRAINING LIMIT REACHED. NO FURTHER XP TODAY.'
+  }
+  if (feedback.breakdown.total > 0) {
+    return null
+  }
+  if (feedback.daySum === null) {
+    return 'NO XP FOR THIS SET.'
+  }
+  return feedback.isCardio
+    ? 'CARDIO XP LIMIT FOR TODAY REACHED.'
+    : 'SET LIMIT FOR THIS MUSCLE GROUP REACHED TODAY.'
+}
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100
@@ -176,7 +223,7 @@ function LogWorkout() {
   const [weightStep, setWeightStep] = useState(WEIGHT_STEPS[0])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [success, setSuccess] = useState<object | null>(null)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
   const [armedId, setArmedId] = useState<number | null>(null)
   // The store has one shared status, so the screen remembers which loads have finished.
   const [todayDone, setTodayDone] = useState(false)
@@ -184,6 +231,8 @@ function LogWorkout() {
   // Checked at the very start of a tap, so even two taps before a redraw save only once.
   const busyRef = useRef(false)
   const armedAtRef = useRef(0) // when DELETE was armed
+  // Goes up whenever messages are cleared, so XP feedback that arrives late is never shown.
+  const feedbackTokenRef = useRef(0)
 
   useEffect(() => {
     let active = true
@@ -206,14 +255,25 @@ function LogWorkout() {
     return () => clearTimeout(timer)
   }, [armedId])
 
-  // The green confirmation disappears after a few seconds.
+  // The XP block fades out after a few seconds, then is removed.
+  const feedbackId = feedback?.setId ?? null
   useEffect(() => {
-    if (success === null) {
+    if (feedbackId === null) {
       return
     }
-    const timer = setTimeout(() => setSuccess(null), SUCCESS_MS)
-    return () => clearTimeout(timer)
-  }, [success])
+    const fade = setTimeout(
+      () => setFeedback((old) => (old !== null && old.setId === feedbackId ? { ...old, leaving: true } : old)),
+      FEEDBACK_MS,
+    )
+    const clear = setTimeout(
+      () => setFeedback((old) => (old !== null && old.setId === feedbackId ? null : old)),
+      FEEDBACK_MS + FEEDBACK_FADE_MS,
+    )
+    return () => {
+      clearTimeout(fade)
+      clearTimeout(clear)
+    }
+  }, [feedbackId])
 
   // Convenience only: the real decision is made inside logStore.logSet.
   const loggingPaused = healthStatus !== 'ready' || healthState !== 'normal'
@@ -228,7 +288,8 @@ function LogWorkout() {
 
   function clearMessages() {
     setMessage(null)
-    setSuccess(null)
+    setFeedback(null)
+    feedbackTokenRef.current += 1
   }
 
   function selectDay(next: PlanDay) {
@@ -280,25 +341,58 @@ function LogWorkout() {
     busyRef.current = true
     setBusy(true)
     clearMessages()
+    const token = feedbackTokenRef.current
 
     const input: SetInput = { exerciseId }
     for (const { field } of FORM_FIELDS[kind]) {
       input[field] = parseBox(form[field])
     }
     const before = useLogStore.getState()
+    // The Hunter XP just before this log, for the "LEVEL N REACHED" line. Read only.
+    const profileBefore = useProfileStore.getState()
+    const xpBefore =
+      profileBefore.status === 'ready' && profileBefore.profile !== null
+        ? profileBefore.profile.hunterXp
+        : null
     let ok: boolean
     try {
       ok = await logSet(input)
     } catch {
       ok = false
     }
-    if (ok) {
-      setSuccess({}) // numbers stay in the boxes for the next set
-      setTimeout(releaseLock, AFTER_SAVE_LOCK_MS) // the lock holds until the save is done + 400 ms
-    } else {
+    if (!ok) {
       releaseLock() // a refused or failed save never locks the button
       showStoreProblem(before)
+      return
     }
+    // Numbers stay in the boxes for the next set.
+    setTimeout(releaseLock, AFTER_SAVE_LOCK_MS) // the lock holds until the save is done + 400 ms
+
+    const award = useLogStore.getState().lastAward
+    if (award === null) {
+      return
+    }
+    const daySum = await readDayTrainingXp(award.setId)
+    if (token !== feedbackTokenRef.current) {
+      return // the user moved on (BACK, another day or exercise) while this was read
+    }
+    let levelReached: number | null = null
+    if (xpBefore !== null) {
+      const levelBefore = getLevelProgress(xpBefore).level
+      const levelAfter = getLevelProgress(xpBefore + award.breakdown.total).level
+      if (levelAfter > levelBefore) {
+        levelReached = levelAfter
+      }
+    }
+    setFeedback({
+      setId: award.setId,
+      breakdown: award.breakdown,
+      unverified: award.unverified,
+      isCardio: kind === 'cardio',
+      daySum,
+      levelReached,
+      leaving: false,
+    })
   }
 
   // tapTime is the click's own timestamp (event.timeStamp), in milliseconds.
@@ -453,6 +547,36 @@ function LogWorkout() {
     )
   }
 
+  // Always rendered, so screen readers announce new XP text once (politely).
+  // The slot keeps its height, so the lists below do not jump.
+  function renderFeedback() {
+    const total = feedback?.breakdown.total ?? 0
+    const parts = feedback ? xpParts(feedback.breakdown) : []
+    const note = feedback ? limitNote(feedback) : null
+    return (
+      <div className="log-xp" role="status" aria-live="polite" aria-atomic="true">
+        {feedback && (
+          <div
+            key={feedback.setId}
+            className={feedback.leaving ? 'log-xp-block log-xp-leaving' : 'log-xp-block'}
+          >
+            <p className={total > 0 ? 'log-xp-total' : 'log-xp-total log-xp-zero'}>
+              {total > 0 ? `+${total} XP` : 'SET LOGGED'}
+            </p>
+            {parts.length > 0 && <p className="log-xp-parts">{parts.join(' · ')}</p>}
+            {note && <p className="log-xp-note">{note}</p>}
+            {feedback.unverified && (
+              <p className="log-xp-note">SET NOT COUNTED TOWARD RECORDS. CHECK THE NUMBERS.</p>
+            )}
+            {feedback.levelReached !== null && (
+              <p className="log-xp-level">LEVEL {feedback.levelReached} REACHED</p>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <section className="panel log-panel">
       {header}
@@ -581,7 +705,7 @@ function LogWorkout() {
           </button>
 
           {message && <p className="log-error">{message}</p>}
-          {success && <p className="log-success">Set logged.</p>}
+          {renderFeedback()}
 
           {renderSets(exercise.id)}
         </div>

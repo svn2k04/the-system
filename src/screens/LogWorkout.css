@@ -67,9 +67,69 @@
   color: #ff6b6b;
 }
 
-.log-panel .log-success {
-  margin: 10px 0;
-  color: #5be3a1;
+/* XP feedback under LOG SET. Space is reserved so the lists below do not jump.
+   Opacity only: no transform. */
+.log-xp {
+  min-height: 44px;
+  margin: 6px 0 2px;
+}
+
+/* "backwards", not "both": a held end state would block the fade-out. */
+.log-xp-block {
+  animation: log-xp-in var(--anim-view) var(--anim-ease) backwards;
+  transition: opacity var(--anim-view) var(--anim-ease);
+}
+
+.log-xp-leaving {
+  opacity: 0;
+}
+
+@keyframes log-xp-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.log-panel .log-xp-total {
+  margin: 0;
+  font-family: var(--font-title);
+  font-size: 18px;
+  letter-spacing: 0.15em;
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
+}
+
+.log-panel .log-xp-zero {
+  font-size: 13px;
+  color: var(--text-dim);
+  text-shadow: none;
+}
+
+.log-panel .log-xp-parts {
+  margin: 2px 0 0;
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.log-panel .log-xp-note {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.log-panel .log-xp-level {
+  margin: 4px 0 0;
+  font-family: var(--font-title);
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
 }
 
 .log-panel .log-detail {
@@ -411,6 +471,11 @@
 @media (prefers-reduced-motion: reduce) {
   .log-view {
     animation: none;
+  }
+
+  .log-xp-block {
+    animation: none;
+    transition: none;
   }
 
   .train-switch-button,

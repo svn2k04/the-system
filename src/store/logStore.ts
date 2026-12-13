@@ -70,6 +70,23 @@ function readDay(date: string): Promise<SetRecord[]> {
   return db.sets.where('localDate').equals(date).sortBy('loggedAt')
 }
 
+// Read only. Today's training XP for the day of this set (the sum of the award
+// history on that date), or null if it cannot be read. Writes nothing.
+export async function readDayTrainingXp(setId: number): Promise<number | null> {
+  try {
+    return await db.transaction('r', [db.sets, db.xpAwards], async () => {
+      const saved = await db.sets.get(setId)
+      if (!saved) {
+        return null
+      }
+      const awards = await db.xpAwards.where('localDate').equals(saved.localDate).toArray()
+      return awards.reduce((sum, award) => sum + award.hunter, 0)
+    })
+  } catch {
+    return null
+  }
+}
+
 export const useLogStore = create<LogStoreState>((set, get) => {
   // After a save or delete: reload the lists that are open, straight from the database.
   async function refreshOpenLists(): Promise<void> {
