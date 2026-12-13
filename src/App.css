@@ -161,7 +161,12 @@
   bottom: 4px;
   left: 4px;
   width: calc((100% - 24px) / 5);
-  transform: translateX(calc(var(--tab-index, 0) * (100% + 4px)));
+  /* --pill-sx / --pill-sy: the liquid shape, written on this element only
+     while dragging (useTabPillDrag.ts); unset at rest, so scale(1, 1). */
+  transform:
+    translateX(calc(var(--tab-index, 0) * (100% + 4px)))
+    scale(var(--pill-sx, 1), var(--pill-sy, 1));
+  transform-origin: center;
   border-radius: 12px;
   background: rgba(var(--accent-rgb), 0.12);
   box-shadow:
@@ -252,8 +257,11 @@
     transition: none;
   }
 
+  /* No liquid shape: position only. KEEP IN SYNC with the translateX in
+     .tab-pill above (same formula, without the scale). */
   .tab-pill {
     transition: none;
+    transform: translateX(calc(var(--tab-index, 0) * (100% + 4px)));
   }
 }
 
