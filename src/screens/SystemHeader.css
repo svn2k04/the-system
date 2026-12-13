@@ -140,3 +140,56 @@
     0 0 3px var(--accent),
     0 0 6px var(--accent-glow);
 }
+
+/* ---- TEMPORARY DIAGNOSTIC (blurred title on iPhone) --- remove after use ----
+   Classes sys-diag-1..7 exist only while the hidden readout is on. Only
+   shadow, animation, text-box, margin, line-height, font and padding values
+   change; nothing else. */
+
+/* 2 NO TEXT SHADOW, 6 EVERYTHING OFF */
+.sys-diag-2 .sys-title,
+.sys-diag-6 .sys-title {
+  text-shadow: none;
+}
+
+/* 3 NO BOOT ANIM, 6 EVERYTHING OFF (beats App.css .shell-header) */
+.sys-diag-3.shell-header,
+.sys-diag-6.shell-header {
+  animation: none;
+}
+
+/* 4 PLAIN TITLE BOX, 6 EVERYTHING OFF (title sits ~6px left of centre) */
+.sys-diag-4 .sys-title-text,
+.sys-diag-6 .sys-title-text {
+  text-box: normal;
+  margin-right: 0;
+  line-height: normal;
+}
+
+/* 5 PLAIN FONT SIZE: like the sharp .panel h2 */
+.sys-diag-5 .sys-title {
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  font-weight: 500;
+  text-shadow: none;
+}
+
+.sys-diag-5 .sys-title-text {
+  margin-right: -0.2em;
+}
+
+/* 7 LOWER HEADER: the same header 48px lower (tests the iOS top edge effect) */
+.sys-header.sys-diag-7 {
+  padding-top: calc(
+    max(0px, env(safe-area-inset-top) - var(--island-gap)) + var(--header-gap) + 48px
+  );
+}
+
+.sys-diag-label {
+  margin: 6px 0 0;
+  text-align: center;
+  font: 10px ui-monospace, Menlo, monospace;
+  letter-spacing: 0.1em;
+  color: var(--text-dim);
+}
+/* ---- END TEMPORARY DIAGNOSTIC ---- */
