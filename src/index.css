@@ -21,6 +21,16 @@
 
   --font-title: 'Orbitron', system-ui, sans-serif;
   --font-body: 'Rajdhani', system-ui, sans-serif;
+
+  /* Motion: tune all entrance animations here. Presses and taps are not
+     included on purpose (they must feel instant). */
+  --anim-ease: cubic-bezier(0.33, 1, 0.68, 1); /* gentle ease-out (cubic) */
+  --anim-boot: 1.2s; /* app start: header and content */
+  --anim-panel: 0.6s; /* every .panel entrance */
+  --anim-view: 0.4s; /* switching views inside TRAIN */
+  --anim-banner: 0.6s; /* update banner */
+  --anim-fill: 1.6s; /* XP bar filling up */
+  --anim-awaken: 1.1s; /* first-start Awakening lines */
 }
 
 * {

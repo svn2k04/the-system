@@ -117,7 +117,7 @@
 }
 
 .plan-view {
-  animation: plan-fade 0.25s ease-out both;
+  animation: plan-fade var(--anim-view) var(--anim-ease) both;
 }
 
 @keyframes plan-fade {

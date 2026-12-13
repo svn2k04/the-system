@@ -7,7 +7,7 @@
   padding: 10px 12px 10px 16px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  animation: update-in 0.4s ease-out both;
+  animation: update-in var(--anim-banner) var(--anim-ease) both;
 }
 
 .update-banner p {

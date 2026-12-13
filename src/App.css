@@ -36,7 +36,7 @@
    backdrop-filter is suspected of causing ghost/misplaced docks on iOS. */
 .shell-header,
 .shell-content {
-  animation: boot 0.8s ease-out backwards;
+  animation: boot var(--anim-boot) var(--anim-ease) backwards;
 }
 
 @keyframes boot {
@@ -74,7 +74,7 @@
   border: 1px solid var(--panel-border, var(--border));
   clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
   box-shadow: inset 0 0 24px rgba(var(--accent-rgb), 0.08);
-  animation: panel-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation: panel-in var(--anim-panel) var(--anim-ease) backwards;
 }
 
 @keyframes panel-in {

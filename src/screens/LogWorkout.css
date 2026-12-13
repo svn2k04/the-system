@@ -123,7 +123,7 @@
 }
 
 .log-view {
-  animation: log-fade 0.25s ease-out both;
+  animation: log-fade var(--anim-view) var(--anim-ease) both;
 }
 
 @keyframes log-fade {

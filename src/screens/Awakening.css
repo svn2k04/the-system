@@ -21,19 +21,19 @@
   color: var(--accent);
   text-shadow: 0 0 14px var(--accent-glow);
   opacity: 0;
-  animation: awk-in 0.7s ease-out forwards;
+  animation: awk-in var(--anim-awaken) var(--anim-ease) forwards;
 }
 
 .awk-line-1 {
-  animation-delay: 0.4s;
+  animation-delay: 0.5s;
 }
 
 .awk-line-2 {
-  animation-delay: 1.4s;
+  animation-delay: 1.6s;
 }
 
 .awk-line-3 {
-  animation-delay: 2.4s;
+  animation-delay: 2.7s;
 }
 
 @keyframes awk-in {
@@ -56,7 +56,7 @@
   width: 100%;
   margin-top: 16px;
   opacity: 0;
-  animation: awk-in 0.7s ease-out 3.4s forwards;
+  animation: awk-in var(--anim-awaken) var(--anim-ease) 3.8s forwards;
 }
 
 .awk-input {
