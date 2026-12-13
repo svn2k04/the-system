@@ -3,6 +3,7 @@ import './App.css'
 import DevPanel from './dev/DevPanel'
 import UpdateBanner from './pwa/UpdateBanner'
 import AppInfo from './screens/AppInfo'
+import ViewportDebug from './screens/ViewportDebug'
 import Awakening from './screens/Awakening'
 import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
@@ -94,6 +95,8 @@ function App() {
       <header className="shell-header">THE SYSTEM</header>
 
       <UpdateBanner />
+
+      <ViewportDebug />
 
       <main className="shell-content">{content}</main>
 

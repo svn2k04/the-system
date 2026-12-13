@@ -1,3 +1,6 @@
+// Must stay the FIRST import: records viewport numbers at the very start
+// (only when the hidden debug readout is turned on; otherwise does nothing).
+import './screens/viewportProbe'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/orbitron/500.css'

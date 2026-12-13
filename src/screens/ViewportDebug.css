@@ -1,0 +1,31 @@
+/* Hidden diagnostics readout: normal page flow, never position: fixed. */
+.vp-debug {
+  margin: 12px 20px 0;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.vp-debug p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vp-debug-title {
+  color: var(--accent);
+  letter-spacing: 0.05em;
+}
+
+.vp-debug-legend {
+  opacity: 0.7;
+}
+
+.vp-debug .vp-off {
+  color: var(--accent);
+  font-weight: 700;
+}
