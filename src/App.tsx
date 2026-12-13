@@ -4,6 +4,7 @@ import './App.css'
 import type { RankId } from './data/rankThemes'
 import DevPanel from './dev/DevPanel'
 import { getHunterRank, getLevelProgress } from './engine/progression'
+import { useTabPillDrag } from './hooks/useTabPillDrag'
 import UpdateBanner from './pwa/UpdateBanner'
 import AppInfo from './screens/AppInfo'
 import ViewportDebug from './screens/ViewportDebug'
@@ -65,6 +66,18 @@ function App() {
     applyRankTheme(activeRank)
   }, [activeRank])
 
+  // Position of the sliding dock pill (0-4). Never -1 today (tab is always
+  // one of TABS); the guard keeps the pill inside the dock if that changes.
+  const tabIndex = Math.max(0, TABS.findIndex((t) => t.id === tab))
+
+  // Press-and-drag on the pill. A hook, so it must run before the early
+  // returns below. It commits the new tab once, on release.
+  const { navRef, navHandlers } = useTabPillDrag({
+    count: TABS.length,
+    activeIndex: tabIndex,
+    onCommit: (index) => setTab(TABS[index].id),
+  })
+
   if (status === 'loading') {
     return (
       <div className="boot-message" role="status" aria-label="Loading">
@@ -112,10 +125,6 @@ function App() {
     )
   }
 
-  // Position of the sliding dock pill (0-4). Never -1 today (tab is always
-  // one of TABS); the guard keeps the pill inside the dock if that changes.
-  const tabIndex = Math.max(0, TABS.findIndex((t) => t.id === tab))
-
   return (
     <div className="shell">
       <SystemHeader fraction={headerProgress ? headerProgress.fraction : null} />
@@ -126,13 +135,18 @@ function App() {
 
       <main className="shell-content">{content}</main>
 
-      <nav className="tab-bar" style={{ '--tab-index': tabIndex } as CSSProperties}>
+      <nav
+        ref={navRef}
+        className="tab-bar"
+        style={{ '--tab-index': tabIndex } as CSSProperties}
+        {...navHandlers}
+      >
         <span className="tab-pill" aria-hidden="true" />
-        {TABS.map((t) => (
+        {TABS.map((t, i) => (
           <button
             key={t.id}
             type="button"
-            className={t.id === tab ? 'tab active' : 'tab'}
+            className={i === tabIndex ? 'tab active' : 'tab'}
             onClick={() => setTab(t.id)}
           >
             {t.label}

@@ -126,6 +126,13 @@
   box-shadow:
     0 0 16px -4px var(--accent-glow),
     0 10px 28px rgba(0, 0, 0, 0.55);
+  /* Pill drag (src/hooks/useTabPillDrag.ts): a touch that starts on the
+     dock never scrolls or bounces the page, so a sideways drag is not
+     cancelled by iOS; no text selection or long-press callout. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Browsers without backdrop-filter: a nearly solid bar instead. */
@@ -140,21 +147,40 @@
    measuring is needed; a future swipe only has to change the index.
    KEEP IN SYNC with .tab-bar: the 4px (padding), the 24px (2 x 4px padding
    + 4 x 4px gap) and the "/ 5" (number of tabs) must match .tab-bar's
-   padding, gap and tab count.
-   Animates 'left' (no transform): nothing new is layered inside the glass. */
+   padding, gap and tab count. (The drag in src/hooks/useTabPillDrag.ts
+   measures the real dock instead, so it has no copies of these numbers.)
+   Moves with transform on this one leaf element: a single small layer,
+   much smoother on iOS than animating 'left' inside the glass dock. The %
+   in translateX is the pill's own width, so one step = one column + the
+   4px gap; fractional indexes (while dragging) work too.
+   HARD RULE: this is the ONLY transform in the dock; never on .tab-bar or
+   its ancestors. */
 .tab-pill {
   position: absolute;
   top: 4px;
   bottom: 4px;
-  left: calc(4px + var(--tab-index, 0) * ((100% - 24px) / 5 + 4px));
+  left: 4px;
   width: calc((100% - 24px) / 5);
+  transform: translateX(calc(var(--tab-index, 0) * (100% + 4px)));
   border-radius: 12px;
   background: rgba(var(--accent-rgb), 0.12);
   box-shadow:
     inset 0 0 0 1px var(--tab-edge, var(--border)),
     0 0 12px -4px var(--accent-glow) var(--aura-box,);
   pointer-events: none;
-  transition: left var(--anim-tab) var(--anim-ease);
+  transition: transform var(--anim-tab) var(--anim-ease);
+}
+
+/* Held or dragged: a slightly brighter glow (box-shadow only). */
+.tab-bar[data-drag] .tab-pill {
+  box-shadow:
+    inset 0 0 0 1px var(--tab-edge, var(--border)),
+    0 0 18px -2px var(--accent-glow) var(--aura-box,);
+}
+
+/* While dragging, the pill follows the finger with no lag. */
+.tab-bar[data-drag='dragging'] .tab-pill {
+  transition: none;
 }
 
 .tab {
@@ -200,10 +226,18 @@
   outline-offset: 1px;
 }
 
-/* Active tab: brighter text; the highlight itself is .tab-pill. */
-.tab.active {
+/* Active tab: brighter text; the highlight itself is .tab-pill.
+   While dragging the pill, the hook lights the label it is over
+   (.preview-on) and dims the real active tab (.preview-off). */
+.tab.active,
+.tab.preview-on {
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent-glow);
+}
+
+.tab.preview-off {
+  color: var(--text-dim);
+  text-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
