@@ -44,9 +44,9 @@
 .shell-content {
   flex: 1;
   padding: 20px;
-  /* Room for the fixed tab bar (about 46px + safe area) plus a gap, so the
-     last item can always scroll fully above it. */
-  padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  /* Room for the floating dock: 54px bar + 12px offset + 18px gap, plus the
+     safe area, so the last item can always scroll fully above it. */
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
 }
 
 .panel {
@@ -86,21 +86,29 @@
   letter-spacing: 0.1em;
 }
 
+/* Floating glass dock. Centred with left/right + margin-inline (never
+   transform). It floats 12px above the screen bottom, and above the iPhone
+   home indicator thanks to the safe-area inset in 'bottom'. */
 .tab-bar {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 12px;
+  right: 12px;
   margin-inline: auto;
-  max-width: 520px;
+  max-width: 480px;
   z-index: 10;
   display: flex;
+  gap: 4px;
+  padding: 4px;
   /* Glass: content scrolls underneath, blurred. */
   background: rgba(2, 4, 10, 0.72);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  border-top: 1px solid var(--border);
-  padding-bottom: env(safe-area-inset-bottom);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 0 16px -4px var(--accent-glow),
+    0 10px 28px rgba(0, 0, 0, 0.55);
 }
 
 /* Browsers without backdrop-filter: a nearly solid bar instead. */
@@ -111,21 +119,28 @@
 }
 
 .tab {
-  flex: 1;
+  /* Equal widths; a long label can never squeeze its neighbours. */
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 44px;
-  padding: 16px 4px;
-  background: none;
+  padding: 0 4px;
+  background: transparent;
   border: none;
+  border-radius: 12px;
+  /* No browser tap rectangle on phones (it ignores our rounded pill). */
+  -webkit-tap-highlight-color: transparent;
   font-family: var(--font-title);
   font-weight: 500;
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
   color: var(--text-dim);
   cursor: pointer;
-  box-shadow: inset 0 2px 0 transparent;
+  box-shadow: none;
   transition:
     color 0.25s ease,
     text-shadow 0.25s ease,
+    background-color 0.25s ease,
     box-shadow 0.25s ease,
     transform 0.15s ease;
 }
@@ -134,10 +149,25 @@
   transform: scale(0.92);
 }
 
+/* No ring on mouse click or tap; keyboard users get a rounded ring
+   (outlines follow border-radius in current browsers). */
+.tab:focus {
+  outline: none;
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Active tab: a soft glowing pill inside the dock. */
 .tab.active {
   color: var(--accent);
   text-shadow: 0 0 10px var(--accent-glow);
-  box-shadow: inset 0 2px 0 var(--accent);
+  background: rgba(46, 155, 255, 0.12);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 0 12px -4px var(--accent-glow);
 }
 
 @media (prefers-reduced-motion: reduce) {
