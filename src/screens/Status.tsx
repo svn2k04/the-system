@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import './Status.css'
 import type { Profile } from '../storage/db'
@@ -24,7 +24,10 @@ import type { LiftResult, Pillar, SkipCounts } from '../engine/strength'
 import { formatRating, ratingTierName } from '../engine/strengthSummary'
 import type { OtherExerciseLine } from '../engine/strengthSummary'
 import { useStrengthStore } from '../store/strengthStore'
+import { readTodayHunterXp } from '../store/logStore'
+import { useRankPreview } from '../theme/rankTheme'
 import Collapsible from '../components/Collapsible'
+import HunterAvatar from '../components/HunterAvatar'
 
 interface StatusProps {
   profile: Profile
@@ -197,6 +200,27 @@ function Status({ profile }: StatusProps) {
     void loadStrength()
   }, [loadStrength])
 
+  // Developer Mode preview (memory only). In a production build
+  // import.meta.env.DEV is the constant false, so the avatar always shows the
+  // real rank there. Only the AVATAR follows the preview: numeral, RANK chip
+  // and everything else keep their real values.
+  const previewRank = useRankPreview((state) => state.previewRank)
+
+  // Today's Hunter XP for the pill: read only, every time STATUS opens.
+  // null = not read (yet, or the read failed): the pill is simply not shown.
+  const [todayXp, setTodayXp] = useState<number | null>(null)
+  useEffect(() => {
+    let active = true
+    void readTodayHunterXp().then((value) => {
+      if (active) {
+        setTodayXp(value)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const hunter = getLevelProgress(profile.hunterXp)
   const physical = getLevelProgress(profile.physicalXp)
   const gateRank: RankId = summary ? summary.gate.rank : 'E' // unproven until read
@@ -234,12 +258,33 @@ function Status({ profile }: StatusProps) {
       <section className="panel status-panel">
         <p className="status-name">{profile.hunterName}</p>
         <h2>HUNTER LEVEL</h2>
-        <div className="status-row">
-          <span className="status-level">LV {hunter.level}</span>
-          <span className="status-rank">RANK {rankName(reqs.rank)}</span>
+        <div className="hunter-top">
+          <div className="hunter-main">
+            <span className="hunter-lv-label" aria-hidden="true">
+              LV
+            </span>
+            <span className="hunter-lv">
+              <span className="hunter-sr">LEVEL </span>
+              {hunter.level}
+            </span>
+            <span className="hunter-rank">RANK {rankName(reqs.rank)}</span>
+          </div>
+          {/* The REAL rank; in the dev build only, the previewed rank. */}
+          <HunterAvatar
+            rank={import.meta.env.DEV && previewRank ? previewRank : reqs.rank}
+            size={140}
+          />
         </div>
         <XpBar progress={hunter} />
-        <p className="status-xp">{xpText(hunter)}</p>
+        <div className="hunter-foot">
+          {todayXp !== null && <span className="hunter-today">TODAY +{todayXp} XP</span>}
+          <p className="status-xp">{xpText(hunter)}</p>
+        </div>
+        {hunter.xpForNext !== null && (
+          <p className="hunter-next">
+            {hunter.xpForNext - hunter.xpIntoLevel} XP TO LEVEL {hunter.level + 1}
+          </p>
+        )}
 
         <Collapsible
           id="status.requirements"

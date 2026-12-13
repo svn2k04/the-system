@@ -87,6 +87,17 @@ export async function readDayTrainingXp(setId: number): Promise<number | null> {
   }
 }
 
+// Read only. The Hunter XP awarded today (sum of today's award rows), or null
+// if it cannot be read. Writes nothing.
+export async function readTodayHunterXp(): Promise<number | null> {
+  try {
+    const awards = await db.xpAwards.where('localDate').equals(toLocalDate(Date.now())).toArray()
+    return awards.reduce((sum, award) => sum + award.hunter, 0)
+  } catch {
+    return null
+  }
+}
+
 export const useLogStore = create<LogStoreState>((set, get) => {
   // After a save or delete: reload the lists that are open, straight from the database.
   async function refreshOpenLists(): Promise<void> {

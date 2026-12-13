@@ -1,0 +1,14 @@
+{
+  "canvas": { "width": 216, "height": 250 },
+  "note": "Eye centres in canvas pixels (216 x 250). figure-<RANK>.webp and flames-<RANK>.webp share the same canvas, so they stack exactly. Eye positions were found by detection plus a visual check and may need a 1 to 2 px tweak.",
+  "eyes": {
+    "E":        { "left": [101, 126], "right": [123, 126] },
+    "D":        { "left": [99, 117],  "right": [120, 117] },
+    "C":        { "left": [102, 106], "right": [124, 106] },
+    "B":        { "left": [100, 104], "right": [122, 104] },
+    "A":        { "left": [100, 103], "right": [122, 103] },
+    "S":        { "left": [101, 103], "right": [124, 103] },
+    "NATIONAL": { "left": [103, 103], "right": [125, 103] },
+    "MONARCH":  { "left": [100, 103], "right": [123, 103] }
+  }
+}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import './DevPanel.css'
 import Collapsible from '../components/Collapsible'
+import HunterAvatar from '../components/HunterAvatar'
 import {
   LEVEL_RANKS,
   MAX_LEVEL,
@@ -156,6 +157,12 @@ function DevPanel() {
         <button type="button" className="dev-jump" onClick={clearPreview}>
           REAL RANK
         </button>
+      </div>
+
+      {/* The avatar of the previewed rank (else the simulator's rank), next to
+          the theme colours. Display only: no data. */}
+      <div style={{ display: 'flex', justifyContent: 'center', margin: '22px 0 10px' }}>
+        <HunterAvatar rank={previewRank ?? realRank} size={120} />
       </div>
 
       <h3 className="dev-title" style={{ marginTop: 24 }}>
