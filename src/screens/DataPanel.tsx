@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import './DataPanel.css'
+import Collapsible from '../components/Collapsible'
 import {
   MAX_BACKUP_SIZE,
   applyBackup,
@@ -295,29 +296,38 @@ function DataPanel() {
 
   return (
     <section className="panel data-panel">
-      <h2>DATA</h2>
-      <p className="data-note">
-        Backups are saved as a readable file and are NOT encrypted yet. Keep them private.
-      </p>
+      <Collapsible
+        id="more.data"
+        title="DATA"
+        headingLevel={2}
+        summary="EXPORT AND IMPORT BACKUPS"
+      >
+        <p className="data-note">
+          Backups are saved as a readable file and are NOT encrypted yet. Keep them private.
+        </p>
 
-      <div className="data-buttons">
-        <button
-          type="button"
-          className="data-button"
-          disabled={working}
-          onClick={() => void handleExport()}
-        >
-          EXPORT BACKUP
-        </button>
-        <button
-          type="button"
-          className="data-button"
-          disabled={working}
-          onClick={() => fileInput.current?.click()}
-        >
-          IMPORT BACKUP
-        </button>
-      </div>
+        <div className="data-buttons">
+          <button
+            type="button"
+            className="data-button"
+            disabled={working}
+            onClick={() => void handleExport()}
+          >
+            EXPORT BACKUP
+          </button>
+          <button
+            type="button"
+            className="data-button"
+            disabled={working}
+            onClick={() => fileInput.current?.click()}
+          >
+            IMPORT BACKUP
+          </button>
+        </div>
+      </Collapsible>
+
+      {/* Everything below stays OUTSIDE the section: the import preview, its
+          warnings and every message are visible even when DATA is closed. */}
 
       <input
         ref={fileInput}

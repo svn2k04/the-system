@@ -58,6 +58,9 @@
   /* Room for the floating dock: 54px bar + 12px offset + 18px gap, plus the
      safe area, so the last item can always scroll fully above it. */
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  /* No browser scroll anchoring: opening or closing a section must never
+     shift the page by itself. (A sibling of .tab-bar, not an ancestor.) */
+  overflow-anchor: none;
 }
 
 .panel {

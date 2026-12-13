@@ -203,34 +203,8 @@
   color: var(--text-main);
 }
 
-.status-more {
-  margin-top: 16px;
-}
-
-/* list-item keeps the native open/close triangle (flex would hide it). */
-.status-more summary {
-  display: list-item;
-  min-height: 44px;
-  padding: 14px 12px;
-  line-height: 16px;
-  border: 1px solid var(--border);
-  font-family: var(--font-title);
-  font-size: 11px;
-  letter-spacing: 0.15em;
-  color: var(--accent);
-  cursor: pointer;
-}
-
-.status-more summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.status-more[open] summary {
-  margin-bottom: 4px;
-}
-
-.status-more .status-list {
+/* A list right after a note (OTHER EXERCISES) keeps a small gap. */
+.status-note + .status-list {
   margin-top: 10px;
 }
 

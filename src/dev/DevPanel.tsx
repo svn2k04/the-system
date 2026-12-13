@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import './DevPanel.css'
+import Collapsible from '../components/Collapsible'
 import {
   LEVEL_RANKS,
   MAX_LEVEL,
@@ -48,7 +49,12 @@ function DevPanel() {
 
   return (
     <section className="panel dev-panel">
-      <h2>DEVELOPER MODE</h2>
+      <Collapsible
+        id="more.dev"
+        title="DEVELOPER MODE"
+        headingLevel={2}
+        summary="SIMULATOR, THEME PREVIEW, SELF-CHECK"
+      >
       <p className="dev-banner">
         TEST ONLY. This simulator uses no database and never changes your real data.
       </p>
@@ -176,6 +182,7 @@ function DevPanel() {
           ))}
         </div>
       )}
+      </Collapsible>
     </section>
   )
 }

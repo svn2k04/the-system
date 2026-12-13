@@ -24,6 +24,7 @@ import type { LiftResult, Pillar, SkipCounts } from '../engine/strength'
 import { formatRating, ratingTierName } from '../engine/strengthSummary'
 import type { OtherExerciseLine } from '../engine/strengthSummary'
 import { useStrengthStore } from '../store/strengthStore'
+import Collapsible from '../components/Collapsible'
 
 interface StatusProps {
   profile: Profile
@@ -31,6 +32,19 @@ interface StatusProps {
 
 const MAX_RATING = 7 // MONARCH
 const PILLAR_LABELS: Record<Pillar, string> = { push: 'PUSH', pull: 'PULL', legs: 'LEGS' }
+const REQUIREMENT_NAMES: Record<Requirement, string> = {
+  level: 'LEVEL',
+  strength: 'PHYSICAL GATE',
+  trial: 'BOSS TRIALS',
+}
+
+// "A", "A AND B", "A, B AND C"
+function joinNames(names: string[]): string {
+  if (names.length <= 1) {
+    return names.join('')
+  }
+  return names.slice(0, -1).join(', ') + ' AND ' + names[names.length - 1]
+}
 
 function XpBar({ progress }: { progress: LevelProgress }) {
   const style = { '--fill': `${progress.fraction * 100}%` } as CSSProperties
@@ -117,6 +131,26 @@ function liftLines(lift: MainLift, result: LiftResult): string[] {
   return [...lines, ...skipReasons(lift, result.skipped, true)]
 }
 
+// Sets the typo guard kept out (unverified or over the limit), over all six lifts.
+function notCountedSets(lifts: Readonly<Record<MainLift, LiftResult>>): number {
+  let count = 0
+  for (const lift of MAIN_LIFTS) {
+    const result = lifts[lift]
+    if (result.status === 'rated' || result.status === 'no-valid-set') {
+      count += result.skipped.unverified + result.skipped.overLimit
+    }
+  }
+  return count
+}
+
+// Closed MAIN LIFTS row, e.g. "3 OF 6 RATED" or "3 OF 6 RATED · ! 1 SET NOT COUNTED".
+function mainLiftsSummary(lifts: Readonly<Record<MainLift, LiftResult>>): string {
+  const rated = MAIN_LIFTS.filter((lift) => lifts[lift].status === 'rated').length
+  const notCounted = notCountedSets(lifts)
+  const base = `${rated} OF ${MAIN_LIFTS.length} RATED`
+  return notCounted > 0 ? `${base} · ! ${notCounted} ${setWord(notCounted)} NOT COUNTED` : base
+}
+
 function otherLines(line: OtherExerciseLine): string[] {
   if (line.basis === 'estimated') {
     const result = line.result
@@ -177,6 +211,10 @@ function Status({ profile }: StatusProps) {
   })
   const holding = (requirement: Requirement) =>
     reqs.heldBy.includes(requirement) && <span className="status-tag">HOLDING</span>
+  // Same rule as the rows: the gate only "holds" once the strength data is read.
+  const heldByNames = reqs.heldBy
+    .filter((requirement) => requirement !== 'strength' || summary !== null)
+    .map((requirement) => REQUIREMENT_NAMES[requirement])
 
   let gateText: string
   let physicalRank: string
@@ -203,7 +241,11 @@ function Status({ profile }: StatusProps) {
         <XpBar progress={hunter} />
         <p className="status-xp">{xpText(hunter)}</p>
 
-        <h3 className="status-sub">RANK REQUIREMENTS</h3>
+        <Collapsible
+          id="status.requirements"
+          title="RANK REQUIREMENTS"
+          summary={`RANK ${rankName(reqs.rank)} · HELD BY ${joinNames(heldByNames)}`}
+        >
         <p className="status-note">
           RANK {rankName(reqs.rank)}: HELD. THE LOWEST REQUIREMENT DECIDES YOUR RANK. LEVEL,
           PHYSICAL GATE AND BOSS TRIAL MUST ALL REACH THE NEXT RANK.
@@ -228,6 +270,7 @@ function Status({ profile }: StatusProps) {
             </dd>
           </div>
         </dl>
+        </Collapsible>
       </section>
 
       <section className="panel status-panel">
@@ -280,22 +323,30 @@ function Status({ profile }: StatusProps) {
               })}
             </ul>
 
-            <h3 className="status-sub">MAIN LIFTS</h3>
-            <ul className="status-list">
-              {MAIN_LIFTS.map((lift) => (
-                <li key={lift} className="status-item">
-                  <span className="status-item-head">
-                    <span className="status-item-name">{liftName(lift)}</span>
-                    <span className="status-tag">{BASIS_LABELS.published}</span>
-                  </span>
-                  <ItemLines lines={liftLines(lift, summary.lifts[lift])} />
-                </li>
-              ))}
-            </ul>
+            <Collapsible
+              id="status.main-lifts"
+              title="MAIN LIFTS"
+              summary={mainLiftsSummary(summary.lifts)}
+              summaryAlert={notCountedSets(summary.lifts) > 0}
+            >
+              <ul className="status-list">
+                {MAIN_LIFTS.map((lift) => (
+                  <li key={lift} className="status-item">
+                    <span className="status-item-head">
+                      <span className="status-item-name">{liftName(lift)}</span>
+                      <span className="status-tag">{BASIS_LABELS.published}</span>
+                    </span>
+                    <ItemLines lines={liftLines(lift, summary.lifts[lift])} />
+                  </li>
+                ))}
+              </ul>
+            </Collapsible>
 
             {summary.others.length > 0 && (
-              <details className="status-more">
-                <summary>OTHER EXERCISES ({summary.others.length})</summary>
+              <Collapsible
+                id="status.other-exercises"
+                title={`OTHER EXERCISES (${summary.others.length})`}
+              >
                 <p className="status-note">
                   THESE NEVER CHANGE YOUR RANK. ONLY PUBLISHED STANDARDS CAN.
                 </p>
@@ -310,11 +361,17 @@ function Status({ profile }: StatusProps) {
                     </li>
                   ))}
                 </ul>
-              </details>
+              </Collapsible>
             )}
 
-            <p className="status-credit">{STANDARDS_CREDIT}</p>
-            <p className="status-credit">{GAME_TIERS_NOTE}</p>
+            <Collapsible
+              id="status.about-ratings"
+              title="ABOUT THESE RATINGS"
+              summary="SOURCES AND GAME TIERS"
+            >
+              <p className="status-credit">{STANDARDS_CREDIT}</p>
+              <p className="status-credit">{GAME_TIERS_NOTE}</p>
+            </Collapsible>
           </>
         )}
       </section>

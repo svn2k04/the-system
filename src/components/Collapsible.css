@@ -1,0 +1,146 @@
+/* Shared collapsible section (src/components/Collapsible.tsx).
+   Theme variables only. The ONLY transform is on the chevron (a leaf).
+   Nothing here touches .tab-bar or its ancestors. */
+
+/* Reset the heading box; the look comes from the variants below.
+   (0,2,0) beats ".panel h2" (0,1,1): no !important needed. */
+.panel .collapsible-heading {
+  margin: 0;
+}
+
+/* Where an opened section lands: just below the status bar, and never
+   behind the dock (KEEP IN SYNC with .shell-content: 84px + safe area).
+   Collapsible.tsx reads both values, so they live only here. */
+.collapsible {
+  scroll-margin-top: calc(env(safe-area-inset-top) + 12px);
+  scroll-margin-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+/* Sections inside a panel (STATUS) look like the old section headings. */
+.collapsible-h3 {
+  margin-top: 18px;
+}
+
+.panel .collapsible-h3 .collapsible-heading {
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+
+/* The whole header row is the tap target. */
+.collapsible-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* No browser tap rectangle. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Pressing changes nothing: no colour, no background, no box, no transform. */
+
+/* The ring sits 2px outside the button; panels keep 20px padding, so it
+   stays well inside the panel's cut corners (clip-path) at every width. */
+.collapsible-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.collapsible-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.collapsible-title {
+  overflow-wrap: anywhere;
+}
+
+.collapsible-summary {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.collapsible-alert {
+  color: var(--text-main);
+}
+
+/* Chevron: points down when closed, up when open. */
+.collapsible-chevron {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(45deg);
+  transition: transform var(--anim-collapse) ease; /* in step with the height */
+}
+
+.collapsible-open .collapsible-chevron {
+  transform: rotate(-135deg);
+}
+
+/* Open and close: the region's single grid row animates from 0fr (closed)
+   to 1fr (open). HEIGHT ONLY: no opacity fade (fading a tall block inside
+   a clip-path panel smeared text while scrolling) and no measuring. */
+.collapsible-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* always exactly the panel's width, never its content's */
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--anim-collapse) ease; /* 'ease' KEEP IN SYNC with cssEase in Collapsible.tsx */
+}
+
+.collapsible-expanded > .collapsible-body {
+  grid-template-rows: 1fr;
+}
+
+/* Closed and settled: removed entirely (not shown, not focusable, not
+   announced). (0,2,0) beats the display: grid rule above (0,1,0), and no
+   other rule sets display on .collapsible-body. */
+.collapsible-body[hidden] {
+  display: none;
+}
+
+/* Clips the content while it grows or shrinks. */
+.collapsible-inner {
+  min-width: 0; /* second guard: never demands more than the column */
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Fully open: nothing clipped (focus glows of inputs and buttons). */
+.collapsible-settled.collapsible-expanded > .collapsible-body > .collapsible-inner {
+  overflow: visible;
+}
+
+/* The gap sits inside, so a closed section collapses to exactly 0px. */
+.collapsible-content {
+  padding-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsible-body,
+  .collapsible-chevron {
+    transition: none;
+  }
+}
