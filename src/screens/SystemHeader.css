@@ -13,9 +13,9 @@
   --island-gap: 11px;
   /* Equal space above and below the title letters. Large enough to keep the
      title and XP line below the soft blur band iOS draws under the status
-     bar in the installed app (title must sit at least ~79pt from the top on
-     an iPhone 17 Pro; 30px puts its centre at ~87pt). */
-  --header-gap: 30px;
+     bar in the installed app (the title must sit clear of the band; on an
+     iPhone 17 Pro, 36px puts its centre at ~93pt). */
+  --header-gap: 36px;
   padding: 0 16px 12px;
   padding-top: calc(max(0px, env(safe-area-inset-top) - var(--island-gap)) + var(--header-gap));
 }
