@@ -1,0 +1,50 @@
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 20px 0;
+  padding: 10px 12px 10px 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  animation: update-in 0.4s ease-out both;
+}
+
+.update-banner p {
+  margin: 0;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  color: var(--text-main);
+}
+
+.update-button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  background: none;
+  border: 1px solid var(--accent);
+  font-family: var(--font-title);
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.update-button:active {
+  background: rgba(46, 155, 255, 0.15);
+}
+
+@keyframes update-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-banner {
+    animation: none;
+  }
+}

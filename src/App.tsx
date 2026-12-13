@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 import DevPanel from './dev/DevPanel'
+import UpdateBanner from './pwa/UpdateBanner'
+import AppInfo from './screens/AppInfo'
 import Awakening from './screens/Awakening'
 import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
@@ -75,6 +77,7 @@ function App() {
         <BodyPanel key="body" />
         <HealthPanel key="health" />
         <DataPanel key="data" />
+        <AppInfo key="info" />
       </>
     )
   } else {
@@ -89,6 +92,8 @@ function App() {
   return (
     <div className="shell">
       <header className="shell-header">THE SYSTEM</header>
+
+      <UpdateBanner />
 
       <main className="shell-content">{content}</main>
 

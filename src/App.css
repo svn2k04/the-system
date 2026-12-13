@@ -21,6 +21,8 @@
 
 .shell-header {
   padding: 16px 20px;
+  /* Keep the title below the iPhone notch / status bar (installed app). */
+  padding-top: calc(16px + env(safe-area-inset-top));
   text-align: center;
   font-family: var(--font-title);
   font-weight: 700;
