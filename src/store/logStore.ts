@@ -1,14 +1,19 @@
 import Dexie from 'dexie'
 import { create } from 'zustand'
+import { EXERCISES_BY_ID } from '../data'
+import { awardForNewSet } from '../engine/award'
+import type { XpBreakdown } from '../engine/xp'
 import { db } from '../storage/db'
 import type { SetRecord } from '../storage/db'
 import { checkSetInput, toLocalDate } from '../storage/logRules'
 import type { SetInput } from '../storage/logRules'
+import { useProfileStore } from './profileStore'
 
 type Status = 'loading' | 'ready' | 'error'
 
 const HEALTH_ID = 1
 const BODY_ID = 1
+const PROFILE_ID = 1
 
 // History shows only the newest sets of one exercise. All sets are never held in memory.
 export const HISTORY_LIMIT = 50
@@ -16,6 +21,18 @@ export const HISTORY_LIMIT = 50
 const HEALTH_UNREADABLE = 'Could not read your health state, so logging is paused.'
 const HEALTH_PAUSED = 'Logging is paused while you are Restricted or Recovery.'
 const BODY_UNREADABLE = 'Could not read your body data, so the set was not saved.'
+const PROFILE_UNREADABLE = 'Could not read your hunter profile, so the set was not saved.'
+
+// The XP of the last successful log, for a "+N XP" line later.
+export interface LoggedAward {
+  setId: number
+  breakdown: XpBreakdown
+  unverified: boolean // the typo guard flagged the set (no record bonus)
+}
+
+function isWholeXp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
 
 interface LogStoreState {
   status: Status
@@ -24,6 +41,7 @@ interface LogStoreState {
   // null = not loaded, or loading failed. Never shown as an empty history.
   history: { exerciseId: string; sets: SetRecord[] } | null // newest first, at most HISTORY_LIMIT
   today: { date: string; sets: SetRecord[] } | null // oldest first
+  lastAward: LoggedAward | null // null after a refused or failed log
   loadForExercise: (exerciseId: string) => Promise<void>
   loadToday: () => Promise<void>
   // Both return true if saved, false if nothing was written.
@@ -80,6 +98,7 @@ export const useLogStore = create<LogStoreState>((set, get) => {
     validationError: null,
     history: null,
     today: null,
+    lastAward: null,
 
     loadForExercise: (exerciseId) =>
       runInQueue(async () => {
@@ -114,56 +133,133 @@ export const useLogStore = create<LogStoreState>((set, get) => {
       runInQueue(async () => {
         const check = checkSetInput(input)
         if (!check.ok) {
-          set({ validationError: check.error })
+          set({ validationError: check.error, lastAward: null })
+          return false
+        }
+        // checkSetInput already confirmed the exercise exists; this is a type guard only.
+        const exercise = EXERCISES_BY_ID.get(input.exerciseId)
+        if (!exercise) {
+          set({ validationError: 'That exercise is not in the library.', lastAward: null })
           return false
         }
 
+        let outcome: { refusal: string } | { award: LoggedAward }
         try {
-          // One transaction: the health check, the body snapshot and the save happen together.
-          // Returning a message refuses the set; nothing has been written at that point.
-          const refusal = await db.transaction('rw', db.health, db.body, db.sets, async () => {
-            // HEALTH SAFETY RULE: read the saved state now. Only 'normal' may log physical work.
-            let health
-            try {
-              health = await db.health.get(HEALTH_ID)
-            } catch {
-              return HEALTH_UNREADABLE
-            }
-            // No record means no restriction was ever declared (same as healthStore).
-            const state = health === undefined ? 'normal' : health.state
-            if (state !== 'normal') {
-              return HEALTH_PAUSED
-            }
+          // ONE transaction: the health check, the body snapshot, the set, its XP award
+          // and the profile totals happen together. If anything fails, all of it rolls
+          // back: a set never exists without its award, or an award without its set.
+          // Returning a refusal writes nothing. ONLY Dexie calls are awaited inside, so
+          // the transaction cannot commit early.
+          outcome = await db.transaction(
+            'rw',
+            [db.health, db.body, db.sets, db.profile, db.xpAwards],
+            async (): Promise<{ refusal: string } | { award: LoggedAward }> => {
+              // HEALTH SAFETY RULE: read the saved state now. Only 'normal' may log physical work.
+              let health
+              try {
+                health = await db.health.get(HEALTH_ID)
+              } catch {
+                return { refusal: HEALTH_UNREADABLE }
+              }
+              // No record means no restriction was ever declared (same as healthStore).
+              const state = health === undefined ? 'normal' : health.state
+              if (state !== 'normal') {
+                return { refusal: HEALTH_PAUSED }
+              }
 
-            let body
-            try {
-              body = await db.body.get(BODY_ID)
-            } catch {
-              return BODY_UNREADABLE
-            }
+              let body
+              try {
+                body = await db.body.get(BODY_ID)
+              } catch {
+                return { refusal: BODY_UNREADABLE }
+              }
 
-            const loggedAt = Date.now()
-            await db.sets.add({
-              exerciseId: input.exerciseId,
-              loggedAt,
-              localDate: toLocalDate(loggedAt),
-              ...check.values,
-              bodyweightKg: body?.weightKg ?? null,
-            })
-            return null
-          })
+              // The XP totals must be readable whole numbers. Never "repaired" to 0:
+              // that would be a deduction. Refuse instead; nothing is written.
+              let profile
+              try {
+                profile = await db.profile.get(PROFILE_ID)
+              } catch {
+                return { refusal: PROFILE_UNREADABLE }
+              }
+              if (!profile || !isWholeXp(profile.hunterXp) || !isWholeXp(profile.physicalXp)) {
+                return { refusal: PROFILE_UNREADABLE }
+              }
 
-          if (refusal !== null) {
-            set({ validationError: refusal })
-            return false
-          }
+              const loggedAt = Date.now()
+              const localDate = toLocalDate(loggedAt) // ONE date for the set AND its award
+              const bodyweightKg = body?.weightKg ?? null
+
+              // Small indexed reads, both BEFORE the new set is saved.
+              const earlier = await db.sets
+                .where('[exerciseId+loggedAt]')
+                .between([exercise.id, Dexie.minKey], [exercise.id, Dexie.maxKey])
+                .toArray()
+              // Includes awards of sets deleted later: they still count today.
+              const today = await db.xpAwards.where('localDate').equals(localDate).toArray()
+
+              // Pure and synchronous: nothing else is awaited.
+              const plan = awardForNewSet({
+                exercise,
+                values: check.values,
+                bodyweightKg,
+                earlier,
+                today,
+              })
+
+              const setId = await db.sets.add({
+                exerciseId: exercise.id,
+                loggedAt,
+                localDate,
+                ...check.values,
+                bodyweightKg,
+              })
+              const b = plan.breakdown
+              // Always one row, even for 0 XP: the row is what counts this set
+              // for today's diminishing returns.
+              await db.xpAwards.add({
+                loggedAt,
+                localDate,
+                source: 'training',
+                setId,
+                exerciseId: exercise.id,
+                group: exercise.group,
+                setXp: b.setXp,
+                exerciseXp: b.exerciseXp,
+                workoutXp: b.workoutXp,
+                cardioXp: b.cardioXp,
+                prXp: b.prXp,
+                hunter: plan.hunter,
+                physical: plan.physical,
+              })
+              if (plan.hunter > 0 || plan.physical > 0) {
+                // Only ever ADDS whole numbers.
+                await db.profile.update(PROFILE_ID, {
+                  hunterXp: profile.hunterXp + plan.hunter,
+                  physicalXp: profile.physicalXp + plan.physical,
+                })
+              }
+              return { award: { setId, breakdown: b, unverified: plan.unverified } }
+            },
+          )
         } catch (error) {
-          set({ status: 'error', errorMessage: 'Could not save the set: ' + String(error) })
+          set({
+            status: 'error',
+            errorMessage: 'Could not save the set: ' + String(error),
+            lastAward: null,
+          })
           return false
         }
 
-        set({ validationError: null })
+        if ('refusal' in outcome) {
+          set({ validationError: outcome.refusal, lastAward: null })
+          return false
+        }
+
+        set({ validationError: null, lastAward: outcome.award })
         await refreshOpenLists()
+        // The header bar and STATUS read the profile store: reload it from the database.
+        await useProfileStore.getState().load()
         return true
       }),
 

@@ -15,6 +15,7 @@ import {
   STRENGTH_STANDARDS,
 } from '../data/strengthStandards'
 import type { MainLift, Thresholds } from '../data/strengthStandards'
+import { scoringFor } from '../data/exerciseScoring' // data only: still pure
 import type { ExerciseScoring } from '../data/exerciseScoring'
 import type { ExerciseKind } from '../data/exerciseTypes'
 
@@ -299,28 +300,56 @@ function bestResult(
   return { status: 'no-valid-set', skipped }
 }
 
+// The value one set shows for a MAIN lift: Epley 1RM in kg, or plain reps
+// for pull-ups WITHOUT added weight (no Epley, no rep cap).
+// null = this set has no such value. Shared by the ratings and the XP typo
+// guard, so both always judge a set the same way.
+function mainLiftValue(
+  lift: MainLift,
+  set: Pick<StrengthSet, 'weightKg' | 'reps' | 'addedWeightKg'>,
+): number | null {
+  if (lift === 'pullup') {
+    return set.addedWeightKg === null && isPositive(set.reps) ? set.reps : null
+  }
+  return set.weightKg !== null && set.reps !== null ? epley1RM(set.weightKg, set.reps) : null
+}
+
 // Best rating ever for one MAIN lift. Only sets of that lift's own exercise
 // count; each is rated at its own bodyweight snapshot.
-// Pull-ups: plain reps, only sets WITHOUT added weight (no Epley, no rep cap).
 export function bestLiftResult(lift: MainLift, sets: readonly StrengthSet[]): LiftResult {
   const exerciseId = STRENGTH_STANDARDS[lift].exerciseId
   const own = sets.filter((set) => set.exerciseId === exerciseId)
-  if (lift === 'pullup') {
-    return bestResult(
-      lift,
-      own,
-      (set) =>
-        set.addedWeightKg === null && isPositive(set.reps) ? set.reps : null,
-      RANK_LADDER.length - 1,
-    )
+  return bestResult(lift, own, (set) => mainLiftValue(lift, set), RANK_LADDER.length - 1)
+}
+
+// Typo guard for ONE set (used for XP). Same rules as the ratings:
+// - Only the six published main lifts are checked; every other exercise is
+//   'ok'. (Estimated exercises can join once their ratios exist.)
+// - The absolute limit always applies, with or without a bodyweight.
+// - The relative ceiling (MONARCH x 1.25) needs the set's own bodyweight
+//   snapshot. With no snapshot, only the absolute limit can apply.
+export function plausibilityForSet(
+  set: Pick<
+    StrengthSet,
+    'exerciseId' | 'weightKg' | 'reps' | 'addedWeightKg' | 'bodyweightKg' | 'confirmedImplausible'
+  >,
+): Plausibility {
+  const scoring = scoringFor(set.exerciseId)
+  if (scoring.basis !== 'published') {
+    return 'ok'
   }
-  return bestResult(
-    lift,
-    own,
-    (set) =>
-      set.weightKg !== null && set.reps !== null ? epley1RM(set.weightKg, set.reps) : null,
-    RANK_LADDER.length - 1,
-  )
+  const value = mainLiftValue(scoring.lift, set)
+  if (value === null) {
+    return 'ok'
+  }
+  if (value > ABSOLUTE_LIMITS[scoring.lift]) {
+    return 'over-limit'
+  }
+  const th = set.bodyweightKg === null ? null : thresholdsAt(scoring.lift, set.bodyweightKg)
+  if (th === null) {
+    return 'ok'
+  }
+  return checkPlausibility(scoring.lift, value, th, set.confirmedImplausible === true)
 }
 
 // ---- Physical gate ----

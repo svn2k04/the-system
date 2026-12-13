@@ -20,7 +20,9 @@ import { useProfileStore } from '../store/profileStore'
 type Message = { kind: 'ok' | 'error'; text: string } | null
 
 // What the device holds now. 'unknown' means it could not be read.
-type CurrentExtras = { hasBody: boolean; planExercises: number; setCount: number } | 'unknown'
+type CurrentExtras =
+  | { hasBody: boolean; planExercises: number; setCount: number; awardCount: number }
+  | 'unknown'
 
 // ['a', 'b', 'c'] -> 'a, b and c'
 function joinWords(words: string[]): string {
@@ -43,6 +45,8 @@ function DataPanel() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<Message>(null)
   const [pending, setPending] = useState<BackupFile | null>(null)
+  // Notices about a VALID file (they never block the import).
+  const [notices, setNotices] = useState<string[]>([])
   const [current, setCurrent] = useState<CurrentExtras>('unknown')
   const [working, setWorking] = useState(false)
 
@@ -91,6 +95,7 @@ function DataPanel() {
           setCurrent('unknown')
         }
         setPending(result.backup)
+        setNotices(result.warnings)
         setMessage(null)
       } else {
         setMessage({ kind: 'error', text: result.error })
@@ -200,16 +205,28 @@ function DataPanel() {
     return `Sets: ${sets.length.toLocaleString()} logged.`
   }
 
+  function describeXpAwards(backup: BackupFile): string {
+    const awards = backup.data.xpAwards
+    if (awards === undefined) {
+      return 'XP awards: unchanged (this older backup has none).'
+    }
+    if (awards.length === 0) {
+      return 'XP awards: none in this backup.'
+    }
+    return `XP awards: ${awards.length.toLocaleString()}.`
+  }
+
   // Warnings about body data, plans and logged sets that this import would replace or delete.
   function extraWarnings(backup: BackupFile): string[] {
     const touchesBody = backup.data.body !== undefined
     const touchesPlans = backup.data.plans !== undefined
     const touchesSets = backup.data.sets !== undefined
-    if (!touchesBody && !touchesPlans && !touchesSets) {
+    const touchesAwards = backup.data.xpAwards !== undefined
+    if (!touchesBody && !touchesPlans && !touchesSets && !touchesAwards) {
       return []
     }
     if (current === 'unknown') {
-      return ['Could not check your current body data, plans and logged sets.']
+      return ['Could not check your current body data, plans, logged sets and XP award history.']
     }
     const warnings: string[] = []
     if (touchesBody && current.hasBody) {
@@ -236,6 +253,15 @@ function DataPanel() {
           : `${yours} will be replaced.`,
       )
     }
+    if (touchesAwards && current.awardCount > 0) {
+      const count = current.awardCount
+      const history = `Your XP award history (${count.toLocaleString()} ${count === 1 ? 'entry' : 'entries'})`
+      warnings.push(
+        backup.data.xpAwards?.length === 0
+          ? `${history} will be DELETED (this backup has none).`
+          : `${history} will be replaced.`,
+      )
+    }
     return warnings
   }
 
@@ -246,6 +272,7 @@ function DataPanel() {
       ['body data', backup.data.body !== undefined],
       ['plans', backup.data.plans !== undefined],
       ['logged sets', backup.data.sets !== undefined],
+      ['XP award history', backup.data.xpAwards !== undefined],
     ]
     const replaced = ['profile']
     const kept: string[] = []
@@ -307,6 +334,12 @@ function DataPanel() {
           <p className="data-summary">{describeBody(pending)}</p>
           <p className="data-summary">{describePlans(pending)}</p>
           <p className="data-summary">{describeSets(pending)}</p>
+          <p className="data-summary">{describeXpAwards(pending)}</p>
+          {notices.map((notice) => (
+            <p key={notice} className="data-warning">
+              {notice}
+            </p>
+          ))}
           {after !== null && after !== currentHealth && (
             <p className="data-warning">
               Your health state will change from {currentHealth.toUpperCase()} to{' '}

@@ -45,6 +45,10 @@ export const XP_RULES = {
   dailyCap: 300,
 } as const
 
+// Backups are checked against this ceiling. It must stay >= every daily cap
+// ever used. NEVER lower it, or older genuine backups would be rejected.
+export const HIGHEST_DAILY_CAP_EVER = 300
+
 // ---- Stored award (the ledger row). NOTHING IS STORED YET: a later step adds
 // the database table. One row per logged set; never deleted with the set. ----
 export interface XpAward {

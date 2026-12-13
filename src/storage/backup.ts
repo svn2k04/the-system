@@ -6,12 +6,15 @@ import type {
   PlanRecord,
   Profile,
   SetRecord,
+  XpAward,
 } from './db'
 import { checkValuesForKind, toLocalDate } from './logRules'
 import type { SetValues } from './logRules'
 import { DAY_GROUPS, MAX_EXERCISES_PER_DAY, dayLabel, isPlanDay } from './planRules'
 import { EXERCISES_BY_ID } from '../data'
-import type { ExerciseKind } from '../data/exerciseTypes'
+import { MUSCLE_GROUP_LABELS } from '../data/exerciseTypes'
+import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+import { HIGHEST_DAILY_CAP_EVER } from '../engine/xp'
 import {
   MAX_HEIGHT_CM,
   MAX_WEIGHT_KG,
@@ -20,10 +23,11 @@ import {
 } from '../store/bodyStore'
 
 export const BACKUP_FORMAT = 'the-system-backup'
-export const BACKUP_VERSION = 4
+export const BACKUP_VERSION = 5
 
 // Largest backup file accepted, in characters. Shared with the import screen.
-// About 190-200 characters per logged set, so roughly 100,000 sets fit.
+// About 200 characters per logged set plus about 225 per XP award, so
+// roughly 47,000 sets with their awards fit.
 export const MAX_BACKUP_SIZE = 20_000_000
 
 const PROFILE_ID = 1
@@ -37,6 +41,9 @@ const MAX_EXERCISE_ID_LENGTH = 100
 const MAX_TIME = 8.64e15 // the largest date JavaScript can represent
 const KINDS: ExerciseKind[] = ['weighted', 'bodyweight', 'timed', 'cardio']
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
+const MAX_AWARDS = 500_000
+const GROUPS = Object.keys(MUSCLE_GROUP_LABELS) as MuscleGroup[]
+const PART_KEYS = ['setXp', 'exerciseXp', 'workoutXp', 'cardioXp', 'prXp'] as const
 
 export interface BackupFile {
   format: string
@@ -54,25 +61,46 @@ export interface BackupFile {
     // undefined = not part of this backup (versions 1 to 3), so current sets are kept.
     // [] = the backup had none, so importing clears them.
     sets?: SetRecord[]
+    // undefined = not part of this backup (versions 1 to 4), so current awards are kept.
+    // [] = the backup had none, so importing clears them.
+    xpAwards?: XpAward[]
   }
 }
 
+// warnings: things the user should know before importing a VALID file.
+// They never block the import.
 export type ParseResult =
-  | { ok: true; backup: BackupFile }
+  | { ok: true; backup: BackupFile; warnings: string[] }
   | { ok: false; error: string }
 
 export async function buildBackup(): Promise<BackupFile> {
-  const profile = await db.profile.get(PROFILE_ID)
-  const health = await db.health.get(HEALTH_ID)
-  const body = await db.body.get(BODY_ID)
-  const plans = await db.plans.toArray()
-  const sets = (await db.sets.toArray()).map(cleanSet)
-  return {
-    format: BACKUP_FORMAT,
-    version: BACKUP_VERSION,
-    exportedAt: Date.now(),
-    data: { profile: profile ?? null, health: health ?? null, body: body ?? null, plans, sets },
-  }
+  // One read-only transaction: the profile totals and the award history come
+  // from the same moment (a set logged mid-export cannot make them disagree).
+  return db.transaction(
+    'r',
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards],
+    async () => {
+      const profile = await db.profile.get(PROFILE_ID)
+      const health = await db.health.get(HEALTH_ID)
+      const body = await db.body.get(BODY_ID)
+      const plans = await db.plans.toArray()
+      const sets = (await db.sets.toArray()).map(cleanSet)
+      const xpAwards = (await db.xpAwards.toArray()).map(cleanAward)
+      return {
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt: Date.now(),
+        data: {
+          profile: profile ?? null,
+          health: health ?? null,
+          body: body ?? null,
+          plans,
+          sets,
+          xpAwards,
+        },
+      }
+    },
+  )
 }
 
 // A set with exactly the known fields, in a fixed order.
@@ -88,6 +116,29 @@ function cleanSet(set: SetRecord): SetRecord {
     seconds: set.seconds,
     minutes: set.minutes,
     bodyweightKg: set.bodyweightKg,
+    ...(typeof set.confirmedImplausible === 'boolean'
+      ? { confirmedImplausible: set.confirmedImplausible }
+      : {}),
+  }
+}
+
+// An XP award with exactly the known fields, in a fixed order.
+function cleanAward(award: XpAward): XpAward {
+  return {
+    id: award.id,
+    loggedAt: award.loggedAt,
+    localDate: award.localDate,
+    source: award.source,
+    setId: award.setId,
+    exerciseId: award.exerciseId,
+    group: award.group,
+    setXp: award.setXp,
+    exerciseXp: award.exerciseXp,
+    workoutXp: award.workoutXp,
+    cardioXp: award.cardioXp,
+    prXp: award.prXp,
+    hunter: award.hunter,
+    physical: award.physical,
   }
 }
 
@@ -96,29 +147,40 @@ export async function readCurrentExtras(): Promise<{
   hasBody: boolean
   planExercises: number
   setCount: number
+  awardCount: number
 }> {
   const body = await db.body.get(BODY_ID)
   const plans = await db.plans.toArray()
   const planExercises = plans.reduce((total, plan) => total + plan.exerciseIds.length, 0)
   const setCount = await db.sets.count()
-  return { hasBody: body !== undefined, planExercises, setCount }
+  const awardCount = await db.xpAwards.count()
+  return { hasBody: body !== undefined, planExercises, setCount, awardCount }
 }
 
-// Readable at the top level, but one compact line per logged set to keep the file small.
+// Readable at the top level, but one compact line per logged set and per XP
+// award, to keep the file small.
+const COMPACT_LISTS = ['sets', 'xpAwards'] as const
+
 export function backupToText(backup: BackupFile): string {
-  const { sets, ...rest } = backup.data
-  if (sets === undefined) {
-    return JSON.stringify(backup, null, 2)
+  const lists = COMPACT_LISTS.filter((key) => backup.data[key] !== undefined)
+  const outlineData: Record<string, unknown> = { ...backup.data }
+  for (const key of lists) {
+    outlineData[key] = []
   }
-  const outline = JSON.stringify({ ...backup, data: { ...rest, sets: [] } }, null, 2)
-  // "sets" is the last key. A real key's quotes cannot appear unescaped inside a text value.
-  const marker = '"sets": []'
-  const at = outline.lastIndexOf(marker)
-  const list =
-    sets.length === 0
-      ? '[]'
-      : '[\n' + sets.map((set) => '      ' + JSON.stringify(set)).join(',\n') + '\n    ]'
-  return outline.slice(0, at) + '"sets": ' + list + outline.slice(at + marker.length)
+  let text = JSON.stringify({ ...backup, data: outlineData }, null, 2)
+  // A real key's quotes cannot appear unescaped inside a text value, so each
+  // marker matches only its own key.
+  for (const key of lists) {
+    const marker = `"${key}": []`
+    const at = text.lastIndexOf(marker)
+    const rows = backup.data[key] as readonly object[]
+    const list =
+      rows.length === 0
+        ? '[]'
+        : '[\n' + rows.map((row) => '      ' + JSON.stringify(row)).join(',\n') + '\n    ]'
+    text = text.slice(0, at) + `"${key}": ` + list + text.slice(at + marker.length)
+  }
+  return text
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -263,7 +325,9 @@ function checkSetNumbers(entry: Record<string, unknown>, exerciseId: string): Se
   return fits.length === 1 ? fits[0] : 'its numbers do not fit any exercise kind.'
 }
 
-function validateSets(value: unknown): SetRecord[] | string {
+// allowConfirmFlag: version 5 and above may carry confirmedImplausible (a
+// boolean). In older versions the field is ignored, exactly as before.
+function validateSets(value: unknown, allowConfirmFlag: boolean): SetRecord[] | string {
   if (!Array.isArray(value)) {
     return 'Logged sets are missing from this backup.'
   }
@@ -320,10 +384,130 @@ function validateSets(value: unknown): SetRecord[] | string {
     if (typeof values === 'string') {
       return problem(values)
     }
+    let confirmed: boolean | undefined
+    if (allowConfirmFlag && entry.confirmedImplausible !== undefined) {
+      if (typeof entry.confirmedImplausible !== 'boolean') {
+        return problem('its confirmation flag is not valid.')
+      }
+      confirmed = entry.confirmedImplausible
+    }
     // A clean object: unknown fields in the file are ignored.
-    sets.push({ id, exerciseId, loggedAt, localDate, ...values, bodyweightKg })
+    sets.push({
+      id,
+      exerciseId,
+      loggedAt,
+      localDate,
+      ...values,
+      bodyweightKg,
+      ...(confirmed === undefined ? {} : { confirmedImplausible: confirmed }),
+    })
   }
   return sets
+}
+
+function isWholeId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_SET_ID
+}
+
+// The XP award history (version 5 and above). Rejects only what no genuine
+// file can contain. Each part, each row and each day must stay within
+// HIGHEST_DAILY_CAP_EVER (never lowered, so older files keep importing).
+function validateXpAwards(value: unknown): XpAward[] | string {
+  if (!Array.isArray(value)) {
+    return 'XP awards are missing from this backup.'
+  }
+  if (value.length > MAX_AWARDS) {
+    return 'This backup has too many XP awards.'
+  }
+  const seenIds = new Set<number>()
+  const perDay = new Map<string, number>()
+  const awards: XpAward[] = []
+  for (let index = 0; index < value.length; index++) {
+    const problem = (reason: string) =>
+      `XP award ${index + 1} in this backup is not valid: ${reason}`
+    const entry: unknown = value[index]
+    if (!isRecord(entry)) {
+      return problem('it is not an award.')
+    }
+
+    const id = entry.id
+    if (!isWholeId(id)) {
+      return problem('its id is not valid.')
+    }
+    if (seenIds.has(id)) {
+      return problem(`id ${id} is used twice.`)
+    }
+    seenIds.add(id)
+
+    const loggedAt = entry.loggedAt
+    if (!isCount(loggedAt) || loggedAt === 0 || loggedAt > MAX_TIME) {
+      return problem('its time is not valid.')
+    }
+    const localDate = entry.localDate
+    if (!isRealLocalDate(localDate)) {
+      return problem('its date is not valid.')
+    }
+    if (entry.source !== 'training') {
+      return problem('its source is not known.')
+    }
+    // May name a set that was deleted later: awards are never removed.
+    const setId = entry.setId
+    if (setId !== null && !isWholeId(setId)) {
+      return problem('its set id is not valid.')
+    }
+    const exerciseId = entry.exerciseId
+    if (
+      exerciseId !== null &&
+      (typeof exerciseId !== 'string' ||
+        exerciseId.length === 0 ||
+        exerciseId.length > MAX_EXERCISE_ID_LENGTH)
+    ) {
+      return problem('its exercise is not valid.')
+    }
+    const group = entry.group
+    if (group !== null && !GROUPS.includes(group as MuscleGroup)) {
+      return problem('its muscle group is not known.')
+    }
+
+    const parts = { setXp: 0, exerciseXp: 0, workoutXp: 0, cardioXp: 0, prXp: 0 }
+    let sum = 0
+    for (const key of PART_KEYS) {
+      const part = entry[key]
+      // isCount = a whole number >= 0, so -5, 2.5 and "10" are all refused.
+      if (!isCount(part) || part > HIGHEST_DAILY_CAP_EVER) {
+        return problem(`${key} must be a whole number from 0 to ${HIGHEST_DAILY_CAP_EVER}.`)
+      }
+      parts[key] = part
+      sum += part
+    }
+    if (sum > HIGHEST_DAILY_CAP_EVER) {
+      return problem('its total is above the daily limit.')
+    }
+    // Training XP adds the same amount to both totals.
+    if (entry.hunter !== sum || entry.physical !== sum) {
+      return problem('its totals do not match its parts.')
+    }
+    const dayTotal = (perDay.get(localDate) ?? 0) + sum
+    if (dayTotal > HIGHEST_DAILY_CAP_EVER) {
+      return problem(`the awards of ${localDate} add up to more than the daily limit.`)
+    }
+    perDay.set(localDate, dayTotal)
+
+    // A clean object: unknown fields in the file are ignored.
+    awards.push({
+      id,
+      loggedAt,
+      localDate,
+      source: 'training',
+      setId,
+      exerciseId,
+      group: group as MuscleGroup | null,
+      ...parts,
+      hunter: sum,
+      physical: sum,
+    })
+  }
+  return awards
 }
 
 // Checks a backup file's text. Never touches the database.
@@ -371,6 +555,7 @@ export function parseBackup(text: string): ParseResult {
   if (parsed.version === 1) {
     return {
       ok: true,
+      warnings: [],
       backup: {
         format: BACKUP_FORMAT,
         version: parsed.version,
@@ -398,6 +583,7 @@ export function parseBackup(text: string): ParseResult {
   if (parsed.version === 2) {
     return {
       ok: true,
+      warnings: [],
       backup: {
         format: BACKUP_FORMAT,
         version: parsed.version,
@@ -430,6 +616,7 @@ export function parseBackup(text: string): ParseResult {
   if (parsed.version === 3) {
     return {
       ok: true,
+      warnings: [],
       backup: {
         format: BACKUP_FORMAT,
         version: parsed.version,
@@ -440,18 +627,56 @@ export function parseBackup(text: string): ParseResult {
   }
 
   // Version 4 and above must state sets explicitly (a list, may be empty).
-  const sets = validateSets(parsed.data.sets)
+  // The confirmation flag on sets exists from version 5 on.
+  const sets = validateSets(parsed.data.sets, parsed.version >= 5)
   if (typeof sets === 'string') {
     return { ok: false, error: sets }
   }
 
+  // Version 4 files have no XP awards: leave the current ones untouched,
+  // even if the file happens to contain that field.
+  if (parsed.version === 4) {
+    return {
+      ok: true,
+      warnings: [],
+      backup: {
+        format: BACKUP_FORMAT,
+        version: parsed.version,
+        exportedAt: parsed.exportedAt,
+        data: { profile, health, body, plans, sets },
+      },
+    }
+  }
+
+  // Version 5 and above must state XP awards explicitly (a list, may be empty).
+  const xpAwards = validateXpAwards(parsed.data.xpAwards)
+  if (typeof xpAwards === 'string') {
+    return { ok: false, error: xpAwards }
+  }
+
+  // The profile totals may be HIGHER than the award history (later batches add
+  // XP from other sources), never lower in a consistent file. Lower happens in
+  // one genuine case: an older backup restored its profile and left the award
+  // history as it was. So this is a calm warning, never a rejection.
+  const warnings: string[] = []
+  const historyHunter = xpAwards.reduce((total, award) => total + award.hunter, 0)
+  const historyPhysical = xpAwards.reduce((total, award) => total + award.physical, 0)
+  if ((profile?.hunterXp ?? 0) < historyHunter || (profile?.physicalXp ?? 0) < historyPhysical) {
+    warnings.push(
+      'NOTICE: The XP totals in this backup are lower than its XP award history. ' +
+        'This occurs after an older backup was restored. ' +
+        'The totals shown above will become your XP.',
+    )
+  }
+
   return {
     ok: true,
+    warnings,
     backup: {
       format: BACKUP_FORMAT,
       version: parsed.version,
       exportedAt: parsed.exportedAt,
-      data: { profile, health, body, plans, sets },
+      data: { profile, health, body, plans, sets, xpAwards },
     },
   }
 }
@@ -460,35 +685,45 @@ export function parseBackup(text: string): ParseResult {
 // One transaction: if anything fails, nothing is written.
 // No health check: restoring a backup is not new physical work.
 export async function applyBackup(backup: BackupFile): Promise<void> {
-  await db.transaction('rw', [db.profile, db.health, db.body, db.plans, db.sets], async () => {
-    await db.profile.clear()
-    if (backup.data.profile) {
-      await db.profile.put(backup.data.profile)
-    }
-    // Only touch health when the backup actually includes it.
-    if (backup.data.health !== undefined) {
-      await db.health.clear()
-      if (backup.data.health) {
-        await db.health.put(backup.data.health)
+  await db.transaction(
+    'rw',
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards],
+    async () => {
+      await db.profile.clear()
+      if (backup.data.profile) {
+        await db.profile.put(backup.data.profile)
       }
-    }
-    // Only touch body and plans when the backup includes them (version 3 and above).
-    if (backup.data.body !== undefined) {
-      await db.body.clear()
-      if (backup.data.body) {
-        await db.body.put(backup.data.body)
+      // Only touch health when the backup actually includes it.
+      if (backup.data.health !== undefined) {
+        await db.health.clear()
+        if (backup.data.health) {
+          await db.health.put(backup.data.health)
+        }
       }
-    }
-    if (backup.data.plans !== undefined) {
-      await db.plans.clear()
-      await db.plans.bulkPut(backup.data.plans)
-    }
-    // Only touch sets when the backup includes them (version 4 and above).
-    // bulkPut keeps the saved ids. The database's id counter then moves past the highest
-    // restored id (clear() never resets it), so new sets always get higher ids.
-    if (backup.data.sets !== undefined) {
-      await db.sets.clear()
-      await db.sets.bulkPut(backup.data.sets)
-    }
-  })
+      // Only touch body and plans when the backup includes them (version 3 and above).
+      if (backup.data.body !== undefined) {
+        await db.body.clear()
+        if (backup.data.body) {
+          await db.body.put(backup.data.body)
+        }
+      }
+      if (backup.data.plans !== undefined) {
+        await db.plans.clear()
+        await db.plans.bulkPut(backup.data.plans)
+      }
+      // Only touch sets when the backup includes them (version 4 and above).
+      // bulkPut keeps the saved ids. The database's id counter then moves past the highest
+      // restored id (clear() never resets it), so new sets always get higher ids.
+      if (backup.data.sets !== undefined) {
+        await db.sets.clear()
+        await db.sets.bulkPut(backup.data.sets)
+      }
+      // Only touch XP awards when the backup includes them (version 5 and above).
+      // Older files leave the award history as it is. Ids are kept, as for sets.
+      if (backup.data.xpAwards !== undefined) {
+        await db.xpAwards.clear()
+        await db.xpAwards.bulkPut(backup.data.xpAwards)
+      }
+    },
+  )
 }

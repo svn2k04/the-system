@@ -36,6 +36,12 @@ import {
 } from '../engine/progression'
 import { RANK_LADDER } from '../engine/ranks'
 import { previousBestFor, prScore, xpForSet } from '../engine/xp'
+import { plausibilityForSet } from '../engine/strength'
+import { awardForNewSet } from '../engine/award'
+import type { EarlierSet } from '../engine/award'
+import { HIGHEST_DAILY_CAP_EVER, XP_RULES } from '../engine/xp'
+import { backupToText, parseBackup } from '../storage/backup'
+import type { BackupFile } from '../storage/backup'
 import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
 import type { SetValues } from '../storage/logRules'
 import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
@@ -182,6 +188,53 @@ const SMALL_SET: Partial<SetValues> = { weightKg: 20, reps: 12 }
 
 function fakeRow(group: MuscleGroup, exerciseId: string, setXp: number, prXp = 0): TodayAward {
   return { source: 'training', exerciseId, group, setXp, exerciseXp: 0, workoutXp: 0, cardioXp: 0, prXp }
+}
+
+// ---- Synthetic backup (made-up values only; never a real file) ----
+
+const T0 = 1_700_000_000_000 // a fixed synthetic time
+
+function syntheticBackup(): BackupFile {
+  return {
+    format: 'the-system-backup',
+    version: 5,
+    exportedAt: T0,
+    data: {
+      profile: { id: 1, hunterName: 'TEST HUNTER', createdAt: T0, hunterXp: 40, physicalXp: 40 },
+      health: { id: 1, state: 'normal', changedAt: T0 },
+      body: { id: 1, heightCm: 180, weightKg: 80, updatedAt: T0 },
+      plans: [{ day: 'chest', exerciseIds: [BENCH_ID], updatedAt: T0 }],
+      sets: [
+        { id: 1, exerciseId: BENCH_ID, loggedAt: T0, localDate: '2023-11-14', weightKg: 60, reps: 8,
+          addedWeightKg: null, seconds: null, minutes: null, bodyweightKg: 80 },
+        { id: 2, exerciseId: BENCH_ID, loggedAt: T0 + 60_000, localDate: '2023-11-14', weightKg: 65,
+          reps: 8, addedWeightKg: null, seconds: null, minutes: null, bodyweightKg: 80,
+          confirmedImplausible: true },
+      ],
+      xpAwards: [
+        { id: 1, loggedAt: T0, localDate: '2023-11-14', source: 'training', setId: 1, exerciseId: BENCH_ID,
+          group: 'chest', setXp: 10, exerciseXp: 5, workoutXp: 0, cardioXp: 0, prXp: 0, hunter: 15, physical: 15 },
+        { id: 2, loggedAt: T0 + 60_000, localDate: '2023-11-14', source: 'training', setId: 2,
+          exerciseId: BENCH_ID, group: 'chest', setXp: 10, exerciseXp: 0, workoutXp: 0, cardioXp: 0,
+          prXp: 15, hunter: 25, physical: 25 },
+      ],
+    },
+  }
+}
+
+// The synthetic backup as text, after one change to its parsed JSON.
+type RawBackup = {
+  version: number
+  data: {
+    profile: Record<string, unknown>
+    sets: Record<string, unknown>[]
+    xpAwards?: Record<string, unknown>[]
+  }
+}
+function variant(change: (raw: RawBackup) => void): string {
+  const raw = JSON.parse(backupToText(syntheticBackup())) as RawBackup
+  change(raw)
+  return JSON.stringify(raw)
 }
 
 // ---- The run ----
@@ -592,6 +645,198 @@ export function runEngineSelfCheck(): CheckReport {
     { id: 'cardio-a', group: 'cardio', kind: 'cardio', values: { minutes: 30 } },
   ])
   num('45. typical 5-exercise, 15-set session + 30 min cardio', 190, typical.total)
+
+  // 46. Typo guard for one set (plausibilityForSet)
+  const guard = (
+    exerciseId: string,
+    v: Partial<SetValues>,
+    bodyweightKg: number | null,
+    confirmed?: boolean,
+  ) => plausibilityForSet({ exerciseId, ...vals(v), bodyweightKg, confirmedImplausible: confirmed })
+  text('46. bench 300 x 1 at 80 kg', 'unverified', guard(BENCH_ID, { weightKg: 300, reps: 1 }, 80))
+  text('46. bench 300 x 1 at 80 kg, confirmed', 'ok', guard(BENCH_ID, { weightKg: 300, reps: 1 }, 80, true))
+  text('46. bench 300 x 1, no bodyweight (absolute limit only)', 'ok', guard(BENCH_ID, { weightKg: 300, reps: 1 }, null))
+  text('46. bench 450 x 1, no bodyweight', 'over-limit', guard(BENCH_ID, { weightKg: 450, reps: 1 }, null))
+  text('46. a 300 kg curl (not a main lift)', 'ok', guard('machine-curl', { weightKg: 300, reps: 1 }, 80))
+  text('46. 60 pull-ups at 81.6 kg', 'unverified', guard(PULLUP_ID, { reps: 60 }, 81.6))
+  text('46. a pull-up with added weight', 'ok', guard(PULLUP_ID, { reps: 5, addedWeightKg: 10 }, 80))
+
+  // 47. XP for a new set (awardForNewSet), with the typo guard connected
+  const benchEx = { id: BENCH_ID, group: 'chest' as MuscleGroup, kind: 'weighted' as ExerciseKind }
+  const earlierBench = (weightKg: number, reps: number, bodyweightKg: number | null): EarlierSet => ({
+    exerciseId: BENCH_ID,
+    ...vals({ weightKg, reps }),
+    bodyweightKg,
+  })
+  const awardLine = (p: ReturnType<typeof awardForNewSet>) =>
+    `${parts(p.breakdown)}, unverified ${p.unverified}, hunter ${p.hunter}, physical ${p.physical}`
+
+  text(
+    '47. 300 x 1 typo at 80 kg after a 60 x 8: set XP yes, record no',
+    'set 10 ex 5 wo 0 cardio 0 pr 0 = 15, unverified true, hunter 15, physical 15',
+    awardLine(awardForNewSet({
+      exercise: benchEx, values: vals({ weightKg: 300, reps: 1 }), bodyweightKg: 80,
+      earlier: [earlierBench(60, 8, 80)], today: [],
+    })),
+  )
+  text(
+    '47. a real 65 x 8 after that typo still earns the record (typo ignored as the bar)',
+    'set 10 ex 5 wo 0 cardio 0 pr 15 = 30, unverified false, hunter 30, physical 30',
+    awardLine(awardForNewSet({
+      exercise: benchEx, values: vals({ weightKg: 65, reps: 8 }), bodyweightKg: 80,
+      earlier: [earlierBench(60, 8, 80), earlierBench(300, 1, 80)], today: [],
+    })),
+  )
+  text(
+    '47. first-ever set: no record',
+    'set 10 ex 5 wo 0 cardio 0 pr 0 = 15, unverified false, hunter 15, physical 15',
+    awardLine(awardForNewSet({
+      exercise: benchEx, values: vals({ weightKg: 60, reps: 8 }), bodyweightKg: 80,
+      earlier: [], today: [],
+    })),
+  )
+  text(
+    '47. 300 x 1 with NO bodyweight: absolute limit only, so it counts as a record',
+    'set 10 ex 5 wo 0 cardio 0 pr 15 = 30, unverified false, hunter 30, physical 30',
+    awardLine(awardForNewSet({
+      exercise: benchEx, values: vals({ weightKg: 300, reps: 1 }), bodyweightKg: null,
+      earlier: [earlierBench(60, 8, null)], today: [],
+    })),
+  )
+  text(
+    '47. 450 x 1 with NO bodyweight: over the absolute limit, no record',
+    'set 10 ex 5 wo 0 cardio 0 pr 0 = 15, unverified true, hunter 15, physical 15',
+    awardLine(awardForNewSet({
+      exercise: benchEx, values: vals({ weightKg: 450, reps: 1 }), bodyweightKg: null,
+      earlier: [earlierBench(60, 8, null)], today: [],
+    })),
+  )
+
+  // 48+. Backup format version 5 (synthetic text only; nothing is read or written)
+  const original = syntheticBackup()
+  const originalText = backupToText(original)
+  const roundTrip = parseBackup(originalText)
+  text(
+    '48. round trip: valid v5 text parses back to identical data',
+    'ok, identical, 0 warnings',
+    roundTrip.ok
+      ? `ok, ${JSON.stringify(roundTrip.backup) === JSON.stringify(original) ? 'identical' : 'DIFFERENT'}, ${roundTrip.warnings.length} warnings`
+      : `rejected: ${roundTrip.error}`,
+  )
+  num(
+    '48. compact format: one line per set and per award (2 + 2)',
+    4,
+    // Complete one-line records only (the plan entry also opens at this indent,
+    // but over several lines, and has no "loggedAt").
+    originalText.split('\n').filter((line) => line.startsWith('      {') && line.includes('"loggedAt"')).length,
+  )
+
+  const accepts = (name: string, input: string, expected: string, describeOk: (b: BackupFile, w: string[]) => string) => {
+    const r = parseBackup(input)
+    text(name, expected, r.ok ? describeOk(r.backup, r.warnings) : `rejected: ${r.error}`)
+  }
+  const rejects = (name: string, input: string, mustContain: string) => {
+    const r = parseBackup(input)
+    add(
+      name,
+      `rejected: ...${mustContain}...`,
+      r.ok ? 'ACCEPTED' : `rejected: ${r.error}`,
+      !r.ok && r.error.includes(mustContain),
+    )
+  }
+  const awardsState = (b: BackupFile) =>
+    b.data.xpAwards === undefined ? 'awards untouched' : `${b.data.xpAwards.length} awards`
+
+  accepts(
+    '49. a v4 file: accepted, awards left untouched',
+    variant((raw) => { raw.version = 4; delete raw.data.xpAwards }),
+    'ok, awards untouched',
+    (b) => `ok, ${awardsState(b)}`,
+  )
+  accepts(
+    '49. a v4 file that happens to contain xpAwards: the field is ignored',
+    variant((raw) => { raw.version = 4 }),
+    'ok, awards untouched',
+    (b) => `ok, ${awardsState(b)}`,
+  )
+  accepts(
+    '49. a v4 set with confirmedImplausible "yes": ignored, as before',
+    variant((raw) => { raw.version = 4; delete raw.data.xpAwards; raw.data.sets[0].confirmedImplausible = 'yes' }),
+    'ok, flag absent',
+    (b) => `ok, flag ${b.data.sets?.[0].confirmedImplausible === undefined ? 'absent' : 'PRESENT'}`,
+  )
+  rejects('50. a v5 file without xpAwards', variant((raw) => { delete raw.data.xpAwards }), 'XP awards are missing')
+  rejects(
+    '50. a duplicate award id',
+    variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[1].id = 1 }),
+    'used twice',
+  )
+  rejects(
+    '50. a negative XP part (-5)',
+    variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].setXp = -5 }),
+    'setXp must be a whole number',
+  )
+  rejects(
+    '50. a fractional XP part (2.5)',
+    variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].setXp = 2.5 }),
+    'setXp must be a whole number',
+  )
+  rejects(
+    '50. a part over the cap (400)',
+    variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].setXp = 400 }),
+    'setXp must be a whole number',
+  )
+  rejects(
+    '50. one award adding up to 301',
+    variant((raw) => {
+      if (raw.data.xpAwards) Object.assign(raw.data.xpAwards[0], { setXp: 150, exerciseXp: 151, hunter: 301, physical: 301 })
+    }),
+    'above the daily limit',
+  )
+  rejects(
+    '50. one day adding up to 301 (150 + 151)',
+    variant((raw) => {
+      if (raw.data.xpAwards) {
+        Object.assign(raw.data.xpAwards[0], { setXp: 150, exerciseXp: 0, hunter: 150, physical: 150 })
+        Object.assign(raw.data.xpAwards[1], { setXp: 136, exerciseXp: 0, prXp: 15, hunter: 151, physical: 151 })
+      }
+    }),
+    'add up to more than the daily limit',
+  )
+  rejects(
+    '50. hunter does not match the parts',
+    variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].hunter = 16 }),
+    'do not match its parts',
+  )
+  accepts(
+    '51. profile totals LOWER than the award history: accepted with a warning',
+    variant((raw) => { raw.data.profile.hunterXp = 10 }),
+    'ok, 1 warning',
+    (_b, w) => `ok, ${w.length} warning${w.length === 1 ? '' : 's'}`,
+  )
+  rejects('52. setXp as text "10"', variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].setXp = '10' }), 'setXp must be a whole number')
+  rejects('52. group "tail"', variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].group = 'tail' }), 'muscle group is not known')
+  rejects('52. source "quest"', variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].source = 'quest' }), 'source is not known')
+  rejects('52. date 2026-02-30', variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].localDate = '2026-02-30' }), 'date is not valid')
+  rejects('52. loggedAt 0', variant((raw) => { if (raw.data.xpAwards) raw.data.xpAwards[0].loggedAt = 0 }), 'time is not valid')
+  accepts(
+    '53. a v5 set with confirmedImplausible true is kept',
+    originalText,
+    'ok, flag true',
+    (b) => `ok, flag ${String(b.data.sets?.[1].confirmedImplausible)}`,
+  )
+  rejects(
+    '53. a v5 set with confirmedImplausible "yes"',
+    variant((raw) => { raw.data.sets[0].confirmedImplausible = 'yes' }),
+    'confirmation flag is not valid',
+  )
+  rejects('54. a truncated file', originalText.slice(0, Math.floor(originalText.length / 2)), 'File is not a valid backup')
+  rejects('54. version 6', variant((raw) => { raw.version = 6 }), 'newer version')
+  text(
+    '55. HIGHEST_DAILY_CAP_EVER is at least the current daily cap',
+    'yes',
+    HIGHEST_DAILY_CAP_EVER >= XP_RULES.dailyCap ? 'yes' : 'NO',
+  )
 
   const passed = results.filter((r) => r.pass).length
   return { results, passed, total: results.length }

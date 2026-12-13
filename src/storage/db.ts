@@ -1,5 +1,10 @@
 import Dexie from 'dexie'
 import type { EntityTable } from 'dexie'
+// The XP ledger row type lives with the XP rules (pure engine, no Dexie).
+// Type-only import: the engine never imports the database.
+import type { XpAward } from '../engine/xp'
+
+export type { XpAward }
 
 // Raw facts only. Level and rank are calculated from XP, never stored.
 export interface Profile {
@@ -51,6 +56,9 @@ export interface SetRecord {
   seconds: number | null // timed
   minutes: number | null // cardio
   bodyweightKg: number | null // saved body weight at the moment of logging, or null
+  // true = the user confirmed this very high set is genuine (typo guard).
+  // Not indexed: adding it needs no new database version. No screen sets it yet.
+  confirmedImplausible?: boolean
 }
 
 export const db = new Dexie('the-system') as Dexie & {
@@ -59,6 +67,7 @@ export const db = new Dexie('the-system') as Dexie & {
   body: EntityTable<BodyRecord, 'id'>
   plans: EntityTable<PlanRecord, 'day'>
   sets: EntityTable<SetRecord, 'id'>
+  xpAwards: EntityTable<XpAward, 'id'>
 }
 
 // Never edit an existing version. Add a new version with the full table list.
@@ -98,4 +107,18 @@ db.version(5).stores({
   body: 'id',
   plans: 'day',
   sets: '++id, localDate, [exerciseId+loggedAt]',
+})
+
+// Version 6: adds the xpAwards table (the XP ledger: one row per award,
+// never deleted with its set, so XP is never taken away). Existing data is kept.
+// ++id = auto-numbered key. localDate = today's awards (daily limits).
+// No upgrade function: the new table starts empty. Sets logged before this
+// version get no XP afterwards (no retroactive XP: they may be test entries).
+db.version(6).stores({
+  profile: 'id',
+  health: 'id',
+  body: 'id',
+  plans: 'day',
+  sets: '++id, localDate, [exerciseId+loggedAt]',
+  xpAwards: '++id, localDate',
 })
