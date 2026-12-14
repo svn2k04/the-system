@@ -1,6 +1,9 @@
 import { EXERCISES_BY_ID } from '../data'
 import { MUSCLE_GROUP_LABELS } from '../data/exerciseTypes'
 import type { MuscleGroup } from '../data/exerciseTypes'
+import { STRENGTH_STANDARDS } from '../data/strengthStandards'
+import { PILLARS } from '../engine/strength'
+import type { Pillar } from '../engine/strength'
 import type { PlanDay } from './db'
 
 // Rules for the workout plan. Used by planStore, and later by backup version 3.
@@ -26,6 +29,15 @@ export function isPlanDay(value: unknown): value is PlanDay {
 
 export function dayLabel(day: PlanDay): string {
   return day === 'daily' ? 'DAILY' : MUSCLE_GROUP_LABELS[day]
+}
+
+// The rank gate pillars (PUSH, PULL, LEGS) that have NONE of their gate lifts
+// anywhere in the plan. Informational only (the PLAN note); never blocking.
+export function missingGatePillars(planIds: Iterable<string>): Pillar[] {
+  const ids = new Set(planIds)
+  return (Object.keys(PILLARS) as Pillar[]).filter(
+    (pillar) => !PILLARS[pillar].some((lift) => ids.has(STRENGTH_STANDARDS[lift].exerciseId)),
+  )
 }
 
 // Checks one exercise that is about to be placed on a day.

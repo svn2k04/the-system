@@ -1,12 +1,30 @@
 import { useState } from 'react'
 import './PlanBuilder.css'
+import Collapsible from '../components/Collapsible'
 import { EXERCISES_BY_ID, getExercisesByGroup } from '../data'
 import { MUSCLE_GROUP_LABELS } from '../data/exerciseTypes'
 import type { Equipment, Exercise, ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+import { MUSCLE_DAYS, QUEST_RULES, isScheduleDay } from '../engine/quests'
+import type { ScheduleDay } from '../engine/quests'
+import type { Pillar } from '../engine/strength'
 import type { PlanDay } from '../storage/db'
-import { DAY_GROUPS, MAX_EXERCISES_PER_DAY, PLAN_DAYS, dayLabel } from '../storage/planRules'
+import { DAY_GROUPS, MAX_EXERCISES_PER_DAY, PLAN_DAYS, dayLabel, missingGatePillars } from '../storage/planRules'
 import { useHealthStore } from '../store/healthStore'
 import { usePlanStore } from '../store/planStore'
+
+const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+const SCHEDULE_OPTIONS: ScheduleDay[] = [...MUSCLE_DAYS, 'rest']
+
+function scheduleLabel(day: ScheduleDay): string {
+  return day === 'rest' ? 'REST' : dayLabel(day)
+}
+
+// Which lifts feed each rank-gate pillar (the published standards).
+const GATE_LIFTS: Record<Pillar, string> = {
+  push: 'PUSH: BARBELL BENCH PRESS OR OVERHEAD PRESS',
+  pull: 'PULL: BARBELL ROW OR PULL-UP',
+  legs: 'LEGS: BARBELL SQUAT OR DEADLIFT',
+}
 
 const KIND_LABELS: Record<ExerciseKind, string> = {
   weighted: 'WEIGHTED',
@@ -79,6 +97,10 @@ function PlanBuilder() {
   const addExercise = usePlanStore((state) => state.addExercise)
   const removeExercise = usePlanStore((state) => state.removeExercise)
   const swapExercise = usePlanStore((state) => state.swapExercise)
+  const targets = usePlanStore((state) => state.targets)
+  const schedule = usePlanStore((state) => state.schedule)
+  const setTargetSets = usePlanStore((state) => state.setTargetSets)
+  const setWeekday = usePlanStore((state) => state.setWeekday)
   const healthStatus = useHealthStore((state) => state.status)
   const healthState = useHealthStore((state) => state.state)
 
@@ -205,9 +227,63 @@ function PlanBuilder() {
       ? (EXERCISES_BY_ID.get(browser.oldId)?.name ?? browser.oldId)
       : ''
 
+  // Calm, informational: which gate pillars have none of their lifts in the plan.
+  const missingPillars = missingGatePillars(PLAN_DAYS.flatMap((d) => plans[d]))
+  const weekSummary = schedule
+    ? `${schedule.filter((d) => d !== 'rest').length} TRAINING DAYS · ${
+        schedule
+          .map((d, i) => (d === 'rest' ? WEEKDAYS[i] : null))
+          .filter((d) => d !== null)
+          .join(', ') || 'NO'
+      } REST`
+    : undefined
+
   return (
     <section className="panel plan-panel">
       {header}
+
+      {missingPillars.length > 0 && (
+        <p className="plan-gate">
+          RANK GATE ONLY COUNTS THESE LIFTS: {missingPillars.map((p) => GATE_LIFTS[p]).join(' · ')}.
+        </p>
+      )}
+
+      {schedule && (
+        <div className="plan-week">
+          <Collapsible id="plan.week" title="WEEK" summary={weekSummary}>
+            <ol className="plan-week-list">
+              {schedule.map((value, i) => (
+                <li key={WEEKDAYS[i]} className="plan-week-row">
+                  <label className="plan-week-day" htmlFor={`plan-week-${i}`}>
+                    {WEEKDAYS[i]}
+                  </label>
+                  <select
+                    id={`plan-week-${i}`}
+                    className="plan-week-select"
+                    value={value}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const next = event.target.value
+                      if (isScheduleDay(next)) {
+                        void runEdit(() => setWeekday(i, next))
+                      }
+                    }}
+                  >
+                    {SCHEDULE_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {scheduleLabel(option)}
+                      </option>
+                    ))}
+                  </select>
+                </li>
+              ))}
+            </ol>
+            <p className="plan-week-note">
+              Picking a muscle day that is already on another weekday swaps the two.
+            </p>
+          </Collapsible>
+        </div>
+      )}
 
       <div className="plan-chips plan-days">
         {PLAN_DAYS.map((d) => (
@@ -238,6 +314,7 @@ function PlanBuilder() {
             <ol className="plan-list">
               {ids.map((id, index) => {
                 const exercise = EXERCISES_BY_ID.get(id)
+                const target = targets?.[day][id] ?? QUEST_RULES.defaultTargetSets
                 return (
                   <li key={id} className="plan-row">
                     <span className="plan-pos">{index + 1}</span>
@@ -247,6 +324,32 @@ function PlanBuilder() {
                       </span>
                       {exercise && <span className="plan-meta">{describe(exercise)}</span>}
                     </div>
+                    {exercise && exercise.kind !== 'cardio' && (
+                      <div className="plan-sets">
+                        <span className="plan-sets-label">TARGET SETS</span>
+                        <button
+                          type="button"
+                          className="plan-step"
+                          aria-label={`Fewer target sets for ${exercise.name}`}
+                          disabled={busy || target <= 1}
+                          onClick={() => void runEdit(() => setTargetSets(day, id, target - 1))}
+                        >
+                          −
+                        </button>
+                        <span className="plan-sets-value" aria-live="polite">
+                          {target}
+                        </span>
+                        <button
+                          type="button"
+                          className="plan-step"
+                          aria-label={`More target sets for ${exercise.name}`}
+                          disabled={busy || target >= QUEST_RULES.maxTargetSets}
+                          onClick={() => void runEdit(() => setTargetSets(day, id, target + 1))}
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                     <div className="plan-row-buttons">
                       {exercise && (
                         <button

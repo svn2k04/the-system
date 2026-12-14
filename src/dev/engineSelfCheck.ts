@@ -59,12 +59,21 @@ import {
   daysBetween,
   foldStreak,
   generateDailyQuests,
+  isWorkoutDone,
   missedDayPaused,
+  muscleDaysDone,
   newAwards,
+  planDayProgress,
+  walkQuestXp,
+  weekAward,
+  weekStart,
+  weekStatus,
+  weekdayIndex,
   workoutProgress,
   workoutQuestXp,
 } from '../engine/quests'
-import type { DayResult, QuestAward, StreakState } from '../engine/quests'
+import type { DayResult, QuestAward, StreakState, WeekDayRecord, WeekStatus } from '../engine/quests'
+import { missingGatePillars } from '../storage/planRules'
 import { plausibilityForSet } from '../engine/strength'
 import { awardForNewSet } from '../engine/award'
 import type { EarlierSet } from '../engine/award'
@@ -1139,6 +1148,7 @@ export function runEngineSelfCheck(): CheckReport {
         muscleDays: withDays({ chest: ['a', 'b'], biceps: ['c'] }),
         dailyStrengthIds: ['f'],
         setsToday: { a: 3, b: 1, f: 5 },
+        defaultTarget: 3, // batch 3a rule (3 sets per exercise); input only (3b-1)
       }),
     ),
   )
@@ -1150,13 +1160,16 @@ export function runEngineSelfCheck(): CheckReport {
         muscleDays: withDays({ chest: ['a'], biceps: ['b'] }),
         dailyStrengthIds: [],
         setsToday: { a: 3, b: 3 },
+        defaultTarget: 3, // batch 3a rule (3 sets per exercise); input only (3b-1)
       }),
     ),
   )
   text(
     '81. workoutProgress: no muscle day has exercises',
     'null',
-    progressText(workoutProgress({ muscleDays: noDays, dailyStrengthIds: ['f'], setsToday: { f: 3 } })),
+    progressText(
+      workoutProgress({ muscleDays: noDays, dailyStrengthIds: ['f'], setsToday: { f: 3 }, defaultTarget: 3 }),
+    ),
   )
 
   text(
@@ -1346,6 +1359,235 @@ export function runEngineSelfCheck(): CheckReport {
     ]
       .map(({ done, paused }) => dayResult({ progress: { workout: { done, target: 15 } }, paused }))
       .join(', '),
+  )
+
+  // 96+. Batch 3b-1: schedule, target sets, walk, weekly must-do. Synthetic values only.
+  // 96. A typical full day through the real XP rules: 5 chest exercises x 2,
+  // forearm 1 x 2, abs 2 x 2. Chest 6 x 10 + 4 x 5 = 80, exercise bonus 4 x 5 =
+  // 20, forearms 2 x 5 + 5 = 15, abs 4 x 5 + 2 x 5 = 30, workout bonus 2 x 15 = 30.
+  const typicalDay: DayEntry[] = [
+    ...['c1', 'c2', 'c3', 'c4', 'c5'].flatMap((id) => sets(2, id, 'chest', 'weighted', CHEST_SET)),
+    ...sets(2, 'f1', 'forearms', 'weighted', SMALL_SET),
+    ...sets(2, 'a1', 'abs', 'weighted', SMALL_SET),
+    ...sets(2, 'a2', 'abs', 'weighted', SMALL_SET),
+  ]
+  num('96. typical full day (5 x 2 + forearm 1 x 2 + abs 2 x 2): set XP', 175, runDay(typicalDay).total)
+
+  const chest5 = ['c1', 'c2', 'c3', 'c4', 'c5']
+  const back5 = ['b1', 'b2', 'b3', 'b4', 'b5']
+  const daily3 = ['f1', 'a1', 'a2']
+  const twoEach = (ids: string[]) => Object.fromEntries(ids.map((id) => [id, 2]))
+  const input97 = {
+    muscleDays: withDays({ chest: chest5 }),
+    dailyStrengthIds: daily3,
+    setsToday: { ...twoEach(chest5), f1: 2, a1: 2, a2: 1 },
+    targetFor: (id: string) => (id === 'a2' ? 3 : undefined),
+  }
+  const p97 = workoutProgress(input97)
+  text(
+    '97. targets: chest c1-c5, daily f1 a1 a2 (a2 target 3); sets 2 each, a2 1',
+    'chest 15/17, done true, xp 44',
+    p97 === null ? 'null' : `${progressText(p97)}, done ${isWorkoutDone(p97)}, xp ${workoutQuestXp(p97)}`,
+  )
+  text(
+    '98. DONE at 80 % of a 16-set day: 12/16, 13/16',
+    'false, true',
+    [12, 13].map((done) => String(isWorkoutDone({ done, target: 16 }))).join(', '),
+  )
+  const input99 = {
+    muscleDays: withDays({ chest: chest5, back: back5 }),
+    dailyStrengthIds: daily3,
+    setsToday: twoEach([...chest5, ...daily3]),
+  }
+  const back99 = planDayProgress(input99, 'back')
+  text(
+    '99. chest trained on a back day: best match / back / muscle days done',
+    'chest 16/16 / back 6/16 / chest',
+    `${progressText(workoutProgress(input99))} / ${back99 ? progressText(back99) : 'null'} / ${
+      muscleDaysDone(input99).join(',') || '-'
+    }`,
+  )
+  text(
+    '100. dayResult on a rest day: no workout / workout 13/16 / paused',
+    'restday, done, paused',
+    [
+      dayResult({ progress: {}, paused: false, scheduled: 'rest' }),
+      dayResult({ progress: { workout: { done: 13, target: 16 } }, paused: false, scheduled: 'rest' }),
+      dayResult({ progress: {}, paused: true, scheduled: 'rest' }),
+    ].join(', '),
+  )
+  // R = scheduled rest day.
+  const streakWithRest = (pattern: string): StreakState =>
+    foldStreak(
+      [...pattern].map((c, i) => ({
+        date: addDays('2026-01-01', i),
+        result: (c === 'D' ? 'done' : c === 'P' ? 'paused' : c === 'R' ? 'restday' : 'notdone') as DayResult,
+      })),
+    )
+  const s101 = streakWithRest('DDDDDDRND')
+  text(
+    '101. 6 x done, rest day, not done, done',
+    'kept,kept,kept,kept,kept,kept,restday,rest,kept | count 7, longest 7, shields 1, milestones streak:7+50',
+    `${s101.outcomes.join(',')} | ${streakText(s101)}`,
+  )
+  const s102 = streakWithRest('DRNN')
+  text(
+    '102. done, rest day, not done, not done',
+    'kept,restday,rest,reset | count 0, longest 1, shields 0, milestones none',
+    `${s102.outcomes.join(',')} | ${streakText(s102)}`,
+  )
+  text('103. walkQuestXp: 30, 45, 20, 15, 14 minutes', '10, 10, 6, 5, 0', [30, 45, 20, 15, 14].map(walkQuestXp).join(', '))
+  text(
+    '104. generateDailyQuests: training normal / rest normal / rest recovery / training not readable',
+    'workout,cardio / walk / - / -',
+    [
+      generateDailyQuests({ ready: true, state: 'normal' }, 'training'),
+      generateDailyQuests({ ready: true, state: 'normal' }, 'rest'),
+      generateDailyQuests({ ready: true, state: 'recovery' }, 'rest'),
+      generateDailyQuests({ ready: false, state: 'normal' }, 'training'),
+    ]
+      .map((quests) => quests.join(',') || '-')
+      .join(' / '),
+  )
+  text(
+    '105. weekStart 2026-12-20, 2026-12-14, 2027-01-01; weekdayIndex 2026-12-20',
+    '2026-12-14 / 2026-12-14 / 2026-12-28 / 6',
+    [weekStart('2026-12-20'), weekStart('2026-12-14'), weekStart('2027-01-01'), String(weekdayIndex('2026-12-20'))].join(
+      ' / ',
+    ),
+  )
+
+  // 106. Weekly must-do, week of Monday 2026-12-14, checked on 2026-12-21.
+  const WEEK = ['chest', 'back', 'legs', 'shoulders', 'biceps', 'triceps', 'rest'] as const
+  const weekDay = (
+    i: number,
+    opts: { done?: string[]; cardio?: number; walk?: number; paused?: boolean } = {},
+  ): WeekDayRecord => ({
+    localDate: addDays('2026-12-14', i),
+    scheduled: WEEK[i],
+    paused: opts.paused ?? false,
+    doneDays: (opts.done ?? []) as WeekDayRecord['doneDays'],
+    progress: {
+      ...(opts.cardio !== undefined ? { cardio: { done: opts.cardio, target: 30 } } : {}),
+      ...(opts.walk !== undefined ? { walk: { done: opts.walk, target: 30 } } : {}),
+    },
+  })
+  const fullWeek = (cardio: number[]) => [
+    ...WEEK.slice(0, 6).map((day, i) => weekDay(i, { done: [day], cardio: cardio[i] })),
+    weekDay(6, { walk: 30 }),
+  ]
+  const weekText = (w: WeekStatus) =>
+    `${w.status}, days ${w.muscleDays.done}/${w.muscleDays.required}, cardio ${w.cardio.counted}/${w.cardio.target}, walk ${
+      w.walk.required ? (w.walk.done ? 'yes' : 'no') : 'n/a'
+    }`
+  const week = (days: WeekDayRecord[]) => weekText(weekStatus('2026-12-14', days, WEEK, '2026-12-21'))
+  text(
+    '106. full week: 6 days done, cardio 30 each, Sunday walk 30',
+    'met, days 6/6, cardio 180/150, walk yes',
+    week(fullWeek([30, 30, 30, 30, 30, 30])),
+  )
+  text(
+    '106. full week with cardio 25, 25, 25, 25, 25, 24',
+    'open, days 6/6, cardio 149/150, walk yes',
+    week(fullWeek([25, 25, 25, 25, 25, 24])),
+  )
+  const thursdayPaused = fullWeek([30, 30, 30, 30, 30, 30])
+  thursdayPaused[3] = weekDay(3, { paused: true, cardio: 0 })
+  text('106. Thursday paused (no shoulders)', 'met, days 5/5, cardio 150/125, walk yes', week(thursdayPaused))
+  const catchUp = fullWeek([30, 30, 30, 30, 30, 30])
+  catchUp[1] = weekDay(1, { cardio: 30 })
+  catchUp[2] = weekDay(2, { done: ['back', 'legs'], cardio: 30 })
+  text('106. Tuesday missed, Wednesday back + legs', 'met, days 6/6, cardio 180/150, walk yes', week(catchUp))
+  text(
+    '106. every day paused',
+    'none, days 0/0, cardio 0/0, walk n/a',
+    week(WEEK.map((_day, i) => weekDay(i, { paused: true }))),
+  )
+
+  const weekAwardText = (a: QuestAward | null) =>
+    a === null ? 'null' : `${a.key}@${a.localDate}=${a.xp}${a.physical ? ' physical' : ''}`
+  text(
+    '107. weekAward: closed week / during the week / not met',
+    'week:2026-12-14@2026-12-20=100 physical / week:2026-12-14@2026-12-19=100 physical / null',
+    [
+      weekAward('2026-12-14', true, '2026-12-21'),
+      weekAward('2026-12-14', true, '2026-12-19'),
+      weekAward('2026-12-14', false, '2026-12-21'),
+    ]
+      .map(weekAwardText)
+      .join(' / '),
+  )
+
+  // 108. Backup version 7 (synthetic text only). 2023-11-14 is a Tuesday, so
+  // its week starts on Monday 2023-11-13.
+  const SCHEDULE_108 = ['chest', 'back', 'legs', 'shoulders', 'biceps', 'triceps', 'rest']
+  const v7 = (
+    hunterXp: number,
+    rows: Record<string, unknown>[],
+    change: (raw: RawBackup) => void = () => {},
+  ) =>
+    variant((raw) => {
+      raw.version = 7
+      raw.data.profile.hunterXp = hunterXp
+      raw.data.profile.physicalXp = hunterXp
+      raw.data.profile.weekSchedule = [...SCHEDULE_108]
+      const plans = (raw.data as unknown as { plans: Record<string, unknown>[] }).plans
+      plans[0].targetSets = { [BENCH_ID]: 3 }
+      raw.data.xpAwards = [...(raw.data.xpAwards ?? []), ...rows]
+      raw.data.questDays = [{ ...questDayRow, scheduled: 'back', workoutDay: 'chest', doneDays: ['chest'] }]
+      change(raw)
+    })
+  const walkRow = questRow(3, 'quest:walk:2023-11-14', 10, 10)
+  accepts(
+    '108. v7 file: schedule, target sets, walk and weekly payments, schedule facts',
+    v7(150, [walkRow, questRow(4, 'week:2023-11-13', 100, 100)]),
+    'ok, 4 awards, 1 quest day, 0 warnings, schedule chest,back,legs,shoulders,biceps,triceps,rest, target 3, done chest',
+    (b, w) =>
+      `ok, ${b.data.xpAwards?.length} awards, ${b.data.questDays?.length} quest day, ${w.length} warnings, schedule ${
+        b.data.profile?.weekSchedule?.join(',') ?? 'none'
+      }, target ${b.data.plans?.[0]?.targetSets?.[BENCH_ID] ?? 'none'}, done ${
+        b.data.questDays?.[0]?.doneDays?.join(',') ?? 'none'
+      }`,
+  )
+  rejects(
+    '108. v7 file: CHEST twice in the week schedule',
+    v7(40, [], (raw) => {
+      raw.data.profile.weekSchedule = ['chest', 'chest', 'legs', 'shoulders', 'biceps', 'triceps', 'rest']
+    }),
+    'twice',
+  )
+  rejects(
+    '108. v7 file: target sets 11',
+    v7(40, [], (raw) => {
+      const plans = (raw.data as unknown as { plans: Record<string, unknown>[] }).plans
+      plans[0].targetSets = { [BENCH_ID]: 11 }
+    }),
+    'set target',
+  )
+  rejects('108. v7 file: week key on a Tuesday', v7(140, [questRow(3, 'week:2023-11-14', 100, 100)]), 'not a Monday')
+  rejects(
+    '108. v7 file: weekly payment dated outside its week',
+    v7(140, [questRow(3, 'week:2023-11-06', 100, 100)]),
+    'does not match its date',
+  )
+  rejects('108. v6 file containing a walk payment', v6(50, 50, [walkRow]), 'not known')
+  accepts(
+    '108. the case-94 v6 file still imports',
+    v6(90, 90, [questRow(3, 'quest:workout:2023-11-14', 50, 50)]),
+    'ok, 3 awards, 1 quest day, 0 warnings',
+    (b, w) => `ok, ${b.data.xpAwards?.length} awards, ${b.data.questDays?.length} quest day, ${w.length} warnings`,
+  )
+
+  text(
+    '109. missingGatePillars: bench + pull-up / empty / all six lifts',
+    'legs / push,pull,legs / -',
+    [
+      ['barbell-bench-press', 'pull-up'],
+      [],
+      MAIN_LIFTS.map((lift) => STRENGTH_STANDARDS[lift].exerciseId),
+    ]
+      .map((ids) => missingGatePillars(ids).join(',') || '-')
+      .join(' / '),
   )
 
   const passed = results.filter((r) => r.pass).length

@@ -12,8 +12,20 @@ import {
   levelToRank,
   xpRequiredForLevel,
 } from '../engine/progression'
-import { addDays, closeDayAwards, dayResult, foldStreak } from '../engine/quests'
-import type { DayProgress } from '../engine/quests'
+import {
+  DEFAULT_WEEK_SCHEDULE,
+  addDays,
+  closeDayAwards,
+  dayResult,
+  dayTypeOf,
+  foldStreak,
+  isMuscleDay,
+  questsForDay,
+  scheduledFor,
+  weekAward,
+  weekStatus,
+} from '../engine/quests'
+import type { DayProgress, WeekStatus } from '../engine/quests'
 import { RANK_THEMES, getRankTheme } from '../data/rankThemes'
 import { useRankPreview } from '../theme/rankTheme'
 import { runEngineSelfCheck } from './engineSelfCheck'
@@ -23,26 +35,49 @@ import type { CheckReport } from './engineSelfCheck'
 const RANK_JUMPS = LEVEL_RANKS.map((step) => ({ label: step.rank, level: step.minLevel }))
 
 // QUEST SIMULATOR: synthetic days in memory only (pure engine, no store, no
-// database). The start date is made up and never a real day of the user.
-const SIM_START = '2030-01-01'
-const SIM_DAYS: Record<'done' | 'partial' | 'notdone' | 'paused', { progress: DayProgress; paused: boolean }> = {
-  done: { progress: { workout: { done: 15, target: 15 }, cardio: { done: 30, target: 30 } }, paused: false },
-  partial: { progress: { workout: { done: 9, target: 15 }, cardio: { done: 0, target: 30 } }, paused: false },
-  notdone: { progress: { workout: { done: 0, target: 15 }, cardio: { done: 0, target: 30 } }, paused: false },
+// database). The start date is made up and never a real day of the user. It is
+// a Monday, and each day follows the default week schedule (Sunday = rest).
+const SIM_START = '2029-12-31'
+type SimKind = 'done' | 'partial' | 'notdone' | 'paused' | 'rest' | 'restwalk'
+const SIM_DAYS: Record<SimKind, { progress: DayProgress; paused: boolean }> = {
+  done: { progress: { workout: { done: 16, target: 16 }, cardio: { done: 30, target: 30 } }, paused: false },
+  partial: { progress: { workout: { done: 10, target: 16 }, cardio: { done: 0, target: 30 } }, paused: false },
+  notdone: { progress: { workout: { done: 0, target: 16 }, cardio: { done: 0, target: 30 } }, paused: false },
   paused: { progress: {}, paused: true },
+  rest: { progress: {}, paused: false },
+  restwalk: { progress: { walk: { done: 30, target: 30 } }, paused: false },
 }
 
 function QuestSimulator() {
-  const [days, setDays] = useState<{ progress: DayProgress; paused: boolean }[]>([])
-  const add = (kind: keyof typeof SIM_DAYS, times = 1) =>
-    setDays((list) => [...list, ...Array.from({ length: times }, () => SIM_DAYS[kind])])
+  const [kinds, setKinds] = useState<SimKind[]>([])
+  const add = (kind: SimKind, times = 1) => setKinds((list) => [...list, ...Array.from({ length: times }, () => kind)])
 
-  const dated = days.map((day, i) => ({ ...day, date: addDays(SIM_START, i) }))
-  const streak = foldStreak(dated.map((day) => ({ date: day.date, result: dayResult(day) })))
+  // The date decides the day type; the button only decides the progress.
+  const dated = kinds.map((kind, i) => {
+    const localDate = addDays(SIM_START, i)
+    const scheduled = scheduledFor(localDate, DEFAULT_WEEK_SCHEDULE)
+    const doneDays = kind === 'done' && isMuscleDay(scheduled) ? [scheduled] : []
+    return { ...SIM_DAYS[kind], localDate, scheduled, doneDays }
+  })
+  const streak = foldStreak(dated.map((day) => ({ date: day.localDate, result: dayResult(day) })))
   const questXp = dated
-    .flatMap((day) => closeDayAwards(day.date, day.progress))
+    .flatMap((day) => closeDayAwards(day.localDate, day.progress, questsForDay(dayTypeOf(day.scheduled))))
     .reduce((sum, award) => sum + award.xp, 0)
   const milestoneXp = streak.milestones.reduce((sum, award) => sum + award.xp, 0)
+
+  // Each simulated week's must-do. "Today" is the day after the last simulated
+  // day, so the rest of an unfinished week still counts as available.
+  const lastDate = dated.length > 0 ? dated[dated.length - 1].localDate : SIM_START
+  const today = addDays(lastDate, 1)
+  const weeks: WeekStatus[] = []
+  for (let monday = SIM_START; dated.length > 0 && monday <= lastDate; monday = addDays(monday, 7)) {
+    weeks.push(weekStatus(monday, dated, DEFAULT_WEEK_SCHEDULE, today))
+  }
+  const weeklyXp = weeks.reduce(
+    (sum, week) => sum + (weekAward(week.monday, week.status === 'met', today)?.xp ?? 0),
+    0,
+  )
+  const walkText = (week: WeekStatus) => (!week.walk.required ? 'N/A' : week.walk.done ? 'YES' : 'NO')
 
   return (
     <>
@@ -63,15 +98,24 @@ function QuestSimulator() {
         <button type="button" className="dev-jump" onClick={() => add('paused')}>
           PAUSED
         </button>
+        <button type="button" className="dev-jump" onClick={() => add('rest')}>
+          REST DAY
+        </button>
+        <button type="button" className="dev-jump" onClick={() => add('restwalk')}>
+          REST + WALK
+        </button>
         <button type="button" className="dev-jump" onClick={() => add('notdone', 3)}>
           SKIP 3 DAYS
         </button>
-        <button type="button" className="dev-jump" onClick={() => setDays([])}>
+        <button type="button" className="dev-jump" onClick={() => setKinds([])}>
           RESET
         </button>
       </div>
       <div className="dev-result">
-        <p className="dev-line">DAYS: {days.length}</p>
+        <p className="dev-line">
+          DAYS: {dated.length}
+          {dated.length > 0 && ` · NEXT DAY IS ${scheduledFor(today, DEFAULT_WEEK_SCHEDULE).toUpperCase()}`}
+        </p>
         <p className="dev-line">
           OUTCOMES: {streak.outcomes.length === 0 ? 'none' : streak.outcomes.map((o) => o.toUpperCase()).join(', ')}
         </p>
@@ -84,8 +128,14 @@ function QuestSimulator() {
             ? 'none'
             : streak.milestones.map((m) => `${m.key} +${m.xp} XP`).join(', ')}
         </p>
+        {weeks.map((week) => (
+          <p className="dev-line" key={week.monday}>
+            WEEK OF {week.monday} · DAYS {week.muscleDays.done}/{week.muscleDays.required} · CARDIO{' '}
+            {week.cardio.counted}/{week.cardio.target} · WALK {walkText(week)} · {week.status.toUpperCase()}
+          </p>
+        ))}
         <p className="dev-line">
-          WOULD PAY: QUESTS +{questXp} XP, MILESTONES +{milestoneXp} XP
+          WOULD PAY: QUESTS +{questXp} XP, MILESTONES +{milestoneXp} XP, WEEKLY +{weeklyXp} XP
         </p>
       </div>
     </>

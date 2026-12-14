@@ -4,9 +4,9 @@ import type { EntityTable } from 'dexie'
 // Type-only import: the engine never imports the database.
 import type { XpAward } from '../engine/xp'
 // The quest day row type lives with the quest rules (pure engine, no Dexie).
-import type { QuestDay } from '../engine/quests'
+import type { QuestDay, ScheduleDay } from '../engine/quests'
 
-export type { XpAward, QuestDay }
+export type { XpAward, QuestDay, ScheduleDay }
 
 // Raw facts only. Level and rank are calculated from XP, never stored.
 export interface Profile {
@@ -15,6 +15,9 @@ export interface Profile {
   createdAt: number
   hunterXp: number
   physicalXp: number
+  // The weekday schedule, Monday first (7 entries: a muscle day or 'rest').
+  // Not indexed: adding it needs no new database version. Missing = the default.
+  weekSchedule?: ScheduleDay[]
 }
 
 // Health state is chosen ONLY by the user. It never changes by date.
@@ -43,6 +46,9 @@ export interface PlanRecord {
   day: PlanDay
   exerciseIds: string[]
   updatedAt: number
+  // Target sets per exercise id (1 to 10). Missing entry = the default (2).
+  // Not indexed: adding it needs no new database version.
+  targetSets?: Record<string, number>
 }
 
 // One logged set. Stores the exercise id only, never a copy of exercise data.

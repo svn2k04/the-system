@@ -17,12 +17,20 @@ import { MUSCLE_GROUP_LABELS } from '../data/exerciseTypes'
 import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
 import { HIGHEST_DAILY_CAP_EVER } from '../engine/xp'
 import {
+  ALL_QUEST_IDS,
   DAILY_QUESTS,
   HIGHEST_QUEST_XP_PER_DAY_EVER,
   MAX_PROGRESS_VALUE,
+  addDays,
+  isMuscleDay,
+  isScheduleDay,
+  isTargetSets,
+  isValidSchedule,
+  normalizeSchedule,
   parseQuestKey,
+  weekdayIndex,
 } from '../engine/quests'
-import type { DayProgress, QuestId } from '../engine/quests'
+import type { DayProgress, MuscleDay, QuestId } from '../engine/quests'
 import {
   MAX_HEIGHT_CM,
   MAX_WEIGHT_KG,
@@ -32,7 +40,9 @@ import {
 
 export const BACKUP_FORMAT = 'the-system-backup'
 // Version 6 (batch 3a): quest days, and quest payments in the XP award history.
-export const BACKUP_VERSION = 6
+// Version 7 (batch 3b-1): the week schedule (in the profile), target sets per
+// plan exercise, walk and weekly quest payments, and schedule facts on quest days.
+export const BACKUP_VERSION = 7
 
 // Largest backup file accepted, in characters. Shared with the import screen.
 // About 200 characters per logged set plus about 225 per XP award, so
@@ -105,7 +115,8 @@ export async function buildBackup(): Promise<BackupFile> {
         version: BACKUP_VERSION,
         exportedAt: Date.now(),
         data: {
-          profile: profile ?? null,
+          // The schedule is always written (the default when none was saved).
+          profile: profile ? { ...profile, weekSchedule: normalizeSchedule(profile.weekSchedule) } : null,
           health: health ?? null,
           body: body ?? null,
           plans,
@@ -160,15 +171,24 @@ function cleanAward(award: XpAward): XpAward {
 }
 
 // A quest day with exactly the known fields, in a fixed order.
+// The schedule fields (version 7) only when present, so older rows keep their shape.
 function cleanQuestDay(day: QuestDay): QuestDay {
   const progress: DayProgress = {}
-  for (const id of DAILY_QUESTS) {
+  for (const id of ALL_QUEST_IDS) {
     const p = day.progress?.[id]
     if (p) {
       progress[id] = { done: p.done, target: p.target }
     }
   }
-  return { localDate: day.localDate, progress, paused: day.paused, closedAt: day.closedAt }
+  return {
+    localDate: day.localDate,
+    progress,
+    paused: day.paused,
+    closedAt: day.closedAt,
+    ...(day.scheduled !== undefined ? { scheduled: day.scheduled } : {}),
+    ...(day.workoutDay !== undefined ? { workoutDay: day.workoutDay } : {}),
+    ...(day.doneDays !== undefined ? { doneDays: [...day.doneDays] } : {}),
+  }
 }
 
 // What the device holds right now, so the import screen can warn before replacing it.
@@ -224,7 +244,9 @@ function isHealthState(value: unknown): value is HealthState {
   return value === 'normal' || value === 'restricted' || value === 'recovery'
 }
 
-function validateProfile(value: unknown): Profile | string {
+// allowSchedule: version 7 and above may carry the week schedule. Older files
+// never do (the field is ignored), so the device's own schedule is kept.
+function validateProfile(value: unknown, allowSchedule: boolean): Profile | string {
   if (!isRecord(value)) {
     return 'Profile data is not valid.'
   }
@@ -242,6 +264,14 @@ function validateProfile(value: unknown): Profile | string {
   if (!isCount(value.hunterXp) || !isCount(value.physicalXp)) {
     return 'XP values are not valid.'
   }
+  const schedule = value.weekSchedule
+  if (allowSchedule && schedule !== undefined && !isValidSchedule(schedule)) {
+    if (Array.isArray(schedule) && schedule.length === 7 && schedule.every(isScheduleDay)) {
+      const twice = schedule.find((day, i) => day !== 'rest' && schedule.indexOf(day) !== i)
+      return `Week schedule in this backup lists ${String(twice).toUpperCase()} twice.`
+    }
+    return 'Week schedule in this backup is not valid.'
+  }
   // Build a clean object. Unknown fields in the file are ignored.
   return {
     id: PROFILE_ID,
@@ -249,6 +279,7 @@ function validateProfile(value: unknown): Profile | string {
     createdAt: value.createdAt,
     hunterXp: value.hunterXp,
     physicalXp: value.physicalXp,
+    ...(allowSchedule && isValidSchedule(schedule) ? { weekSchedule: [...schedule] } : {}),
   }
 }
 
@@ -290,7 +321,8 @@ function validateBody(value: unknown): BodyRecord | string {
   }
 }
 
-function validatePlans(value: unknown): PlanRecord[] | string {
+// allowTargets: version 7 and above may carry target sets per exercise.
+function validatePlans(value: unknown, allowTargets: boolean): PlanRecord[] | string {
   if (!Array.isArray(value)) {
     return 'Plans are missing from this backup.'
   }
@@ -327,7 +359,23 @@ function validatePlans(value: unknown): PlanRecord[] | string {
     if (!isCount(entry.updatedAt) || entry.updatedAt === 0) {
       return `Plan date for ${label} day is not valid.`
     }
-    plans.push({ day, exerciseIds: [...ids], updatedAt: entry.updatedAt })
+    const targets = entry.targetSets
+    let targetSets: Record<string, number> | undefined
+    if (allowTargets && targets !== undefined) {
+      if (
+        !isRecord(targets) ||
+        !Object.entries(targets).every(([id, sets]) => ids.includes(id) && isTargetSets(sets))
+      ) {
+        return `Plan for ${label} day has a set target that is not valid.`
+      }
+      targetSets = { ...(targets as Record<string, number>) }
+    }
+    plans.push({
+      day,
+      exerciseIds: [...ids],
+      updatedAt: entry.updatedAt,
+      ...(targetSets !== undefined ? { targetSets } : {}),
+    })
   }
   return plans
 }
@@ -444,7 +492,9 @@ function isWholeId(value: unknown): value is number {
 // a known, unique quest key; no training parts; each day's quest XP within
 // HIGHEST_QUEST_XP_PER_DAY_EVER. Both ceilings are never lowered, so older
 // files keep importing.
-function validateXpAwards(value: unknown, allowQuest: boolean): XpAward[] | string {
+// version: the file's version. Quest rows from 6 on; walk and weekly keys from 7 on.
+function validateXpAwards(value: unknown, version: number): XpAward[] | string {
+  const allowQuest = version >= 6
   if (!Array.isArray(value)) {
     return 'XP awards are missing from this backup.'
   }
@@ -482,7 +532,7 @@ function validateXpAwards(value: unknown, allowQuest: boolean): XpAward[] | stri
       return problem('its date is not valid.')
     }
     if (entry.source === 'quest' && allowQuest) {
-      const award = validateQuestAward(entry, id, loggedAt, localDate, seenQuestKeys, questPerDay)
+      const award = validateQuestAward(entry, id, loggedAt, localDate, seenQuestKeys, questPerDay, version)
       if (typeof award === 'string') {
         return problem(award)
       }
@@ -561,14 +611,27 @@ function validateQuestAward(
   localDate: string,
   seenQuestKeys: Set<string>,
   questPerDay: Map<string, number>,
+  version: number,
 ): XpAward | string {
   const questKey = entry.questKey
   const meaning = parseQuestKey(questKey)
   if (typeof questKey !== 'string' || meaning === null) {
     return 'its quest key is not known.'
   }
-  // A quest row carries the quest's own day (a milestone: the day it was reached).
-  if (meaning.date !== null && meaning.date !== localDate) {
+  // Walk and weekly payments exist from version 7 on.
+  if (version < 7 && (meaning.kind === 'week' || meaning.id === 'walk')) {
+    return 'its quest key is not known.'
+  }
+  if (meaning.kind === 'week' && meaning.date !== null) {
+    // A weekly payment: the key names the week's Monday; the row's date is a day of that week.
+    if (weekdayIndex(meaning.date) !== 0) {
+      return 'its week key is not a Monday.'
+    }
+    if (localDate < meaning.date || localDate > addDays(meaning.date, 6)) {
+      return 'its week key does not match its date.'
+    }
+  } else if (meaning.date !== null && meaning.date !== localDate) {
+    // A quest row carries the quest's own day (a milestone: the day it was reached).
     return 'its quest key does not match its date.'
   }
   if (seenQuestKeys.has(questKey)) {
@@ -617,12 +680,15 @@ function validateQuestAward(
   }
 }
 
-function isQuestId(value: string): value is QuestId {
-  return (DAILY_QUESTS as readonly string[]).includes(value)
+// Version 6 days know workout and cardio; version 7 adds the walk.
+function isQuestId(value: string, version: number): value is QuestId {
+  return ((version >= 7 ? ALL_QUEST_IDS : DAILY_QUESTS) as readonly string[]).includes(value)
 }
 
 // The quest days (version 6 and above): progress, paused flag, closing time.
-function validateQuestDays(value: unknown): QuestDay[] | string {
+// Version 7 adds the schedule facts (scheduled, workoutDay, doneDays); older
+// files never carry them (the fields are ignored).
+function validateQuestDays(value: unknown, version: number): QuestDay[] | string {
   if (!Array.isArray(value)) {
     return 'Quest days are missing from this backup.'
   }
@@ -651,7 +717,7 @@ function validateQuestDays(value: unknown): QuestDay[] | string {
     }
     const progress: DayProgress = {}
     for (const [key, item] of Object.entries(entry.progress)) {
-      if (!isQuestId(key)) {
+      if (!isQuestId(key, version)) {
         return problem('its progress names an unknown quest.')
       }
       if (
@@ -672,7 +738,33 @@ function validateQuestDays(value: unknown): QuestDay[] | string {
     if (closedAt !== null && (!isCount(closedAt) || closedAt === 0 || closedAt > MAX_TIME)) {
       return problem('its closing time is not valid.')
     }
-    days.push(cleanQuestDay({ localDate, progress, paused: entry.paused, closedAt }))
+    const day: QuestDay = { localDate, progress, paused: entry.paused, closedAt }
+    if (version >= 7) {
+      if (entry.scheduled !== undefined) {
+        if (!isScheduleDay(entry.scheduled)) {
+          return problem('its scheduled day is not valid.')
+        }
+        day.scheduled = entry.scheduled
+      }
+      if (entry.workoutDay !== undefined) {
+        if (!isMuscleDay(entry.workoutDay)) {
+          return problem('its workout day is not valid.')
+        }
+        day.workoutDay = entry.workoutDay
+      }
+      if (entry.doneDays !== undefined) {
+        const doneDays = entry.doneDays
+        if (
+          !Array.isArray(doneDays) ||
+          !doneDays.every(isMuscleDay) ||
+          new Set(doneDays).size !== doneDays.length
+        ) {
+          return problem('its done muscle days are not valid.')
+        }
+        day.doneDays = [...(doneDays as MuscleDay[])]
+      }
+    }
+    days.push(cleanQuestDay(day))
   }
   return days
 }
@@ -711,7 +803,7 @@ export function parseBackup(text: string): ParseResult {
 
   let profile: Profile | null = null
   if (parsed.data.profile !== null && parsed.data.profile !== undefined) {
-    const result = validateProfile(parsed.data.profile)
+    const result = validateProfile(parsed.data.profile, parsed.version >= 7)
     if (typeof result === 'string') {
       return { ok: false, error: result }
     }
@@ -773,7 +865,7 @@ export function parseBackup(text: string): ParseResult {
     body = result
   }
 
-  const plans = validatePlans(parsed.data.plans)
+  const plans = validatePlans(parsed.data.plans, parsed.version >= 7)
   if (typeof plans === 'string') {
     return { ok: false, error: plans }
   }
@@ -817,7 +909,7 @@ export function parseBackup(text: string): ParseResult {
 
   // Version 5 and above must state XP awards explicitly (a list, may be empty).
   // Quest payments exist from version 6 on.
-  const xpAwards = validateXpAwards(parsed.data.xpAwards, parsed.version >= 6)
+  const xpAwards = validateXpAwards(parsed.data.xpAwards, parsed.version)
   if (typeof xpAwards === 'string') {
     return { ok: false, error: xpAwards }
   }
@@ -853,7 +945,7 @@ export function parseBackup(text: string): ParseResult {
   }
 
   // Version 6 and above must state quest days explicitly (a list, may be empty).
-  const questDays = validateQuestDays(parsed.data.questDays)
+  const questDays = validateQuestDays(parsed.data.questDays, parsed.version)
   if (typeof questDays === 'string') {
     return { ok: false, error: questDays }
   }
@@ -878,9 +970,16 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
     'rw',
     [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays],
     async () => {
+      // A backup without a week schedule (versions 1 to 6) keeps this device's
+      // schedule, like every other kind of data an older file does not carry.
+      const current = await db.profile.get(PROFILE_ID)
       await db.profile.clear()
       if (backup.data.profile) {
-        await db.profile.put(backup.data.profile)
+        const keepSchedule =
+          backup.data.profile.weekSchedule === undefined && current?.weekSchedule !== undefined
+        await db.profile.put(
+          keepSchedule ? { ...backup.data.profile, weekSchedule: current?.weekSchedule } : backup.data.profile,
+        )
       }
       // Only touch health when the backup actually includes it.
       if (backup.data.health !== undefined) {

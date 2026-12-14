@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import './LogWorkout.css'
 import { EXERCISES_BY_ID } from '../data'
 import type { ExerciseKind } from '../data/exerciseTypes'
@@ -45,6 +45,22 @@ const FORM_FIELDS: Record<ExerciseKind, FieldInfo[]> = {
 }
 
 const WEIGHT_FIELDS: SetField[] = ['weightKg', 'addedWeightKg']
+
+// Dumbbell weights are entered as the weight of ONE dumbbell (text hint only;
+// the number is stored and used exactly as typed).
+const ONE_ARM_IDS = new Set([
+  'dumbbell-row',
+  'single-arm-dumbbell-press',
+  'concentration-curl',
+  'single-arm-overhead-extension',
+])
+
+function dumbbellHint(exercise: { id: string; equipment: string }): string | null {
+  if (exercise.equipment !== 'dumbbell') {
+    return null
+  }
+  return ONE_ARM_IDS.has(exercise.id) ? 'ONE DUMBBELL, REPS PER ARM' : 'ENTER THE WEIGHT OF ONE DUMBBELL'
+}
 const WEIGHT_STEPS = [2.5, 1.25, 0.5]
 const OTHER_STEPS: Record<SetField, number> = {
   weightKg: 2.5,
@@ -666,15 +682,20 @@ function LogWorkout() {
             </button>
           )}
 
-          {FORM_FIELDS[exercise.kind].map((info) => (
-            <Stepper
-              key={info.field}
-              info={info}
-              value={form[info.field]}
-              step={WEIGHT_FIELDS.includes(info.field) ? weightStep : OTHER_STEPS[info.field]}
-              onChange={(value) => setForm((old) => ({ ...old, [info.field]: value }))}
-            />
-          ))}
+          {FORM_FIELDS[exercise.kind].map((info) => {
+            const hint = WEIGHT_FIELDS.includes(info.field) ? dumbbellHint(exercise) : null
+            return (
+              <Fragment key={info.field}>
+                <Stepper
+                  info={info}
+                  value={form[info.field]}
+                  step={WEIGHT_FIELDS.includes(info.field) ? weightStep : OTHER_STEPS[info.field]}
+                  onChange={(value) => setForm((old) => ({ ...old, [info.field]: value }))}
+                />
+                {hint && <p className="log-hint">{hint}</p>}
+              </Fragment>
+            )
+          })}
 
           {FORM_FIELDS[exercise.kind].some((info) => WEIGHT_FIELDS.includes(info.field)) && (
             <div className="log-steps">

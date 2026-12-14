@@ -1,21 +1,47 @@
 import { create } from 'zustand'
 import { EXERCISES_BY_ID } from '../data'
 import {
+  QUEST_RULES,
   addDays,
   cardioProgress,
   closeDayAwards,
   dayResult,
+  dayTypeOf,
   daysBetween,
   foldStreak,
   generateDailyQuests,
+  isMuscleDay,
+  isTargetSets,
+  isWorkoutDone,
   missedDayPaused,
+  muscleDaysDone,
   newAwards,
+  normalizeSchedule,
   openDayAwards,
   physicalAllowed,
+  planDayProgress,
+  questsForDay,
   restAvailableOn,
+  scheduledFor,
+  walkProgress,
+  weekAward,
+  weekStart,
+  weekStatus,
   workoutProgress,
+  workoutQuestXp,
 } from '../engine/quests'
-import type { DayProgress, Progress, QuestAward, QuestDay, QuestId, StreakState } from '../engine/quests'
+import type {
+  DayProgress,
+  DayType,
+  Progress,
+  QuestAward,
+  QuestDay,
+  QuestId,
+  ScheduleDay,
+  StreakState,
+  WeekStatus,
+  WorkoutInput,
+} from '../engine/quests'
 import { db } from '../storage/db'
 import type { HealthState } from '../storage/db'
 import { toLocalDate } from '../storage/logRules'
@@ -23,11 +49,12 @@ import { PLAN_DAYS } from '../storage/planRules'
 import { useHealthStore } from './healthStore'
 import { useProfileStore } from './profileStore'
 
-// Daily quests, the streak and shields (batch 3a). The rules are pure
-// (engine/quests.ts); this store reads the data, closes finished days and pays
-// quest XP, all in ONE transaction. Payments are idempotent: the database's
-// unique questKey index refuses a second payment of the same key, so a quest
-// can never be paid twice. Nothing here deducts XP.
+// Daily quests, the weekday schedule, the streak, shields and the weekly
+// must-do (batches 3a and 3b-1). The rules are pure (engine/quests.ts); this
+// store reads the data, closes finished days and pays quest XP, all in ONE
+// transaction. Payments are idempotent: the database's unique questKey index
+// refuses a second payment of the same key, so a quest can never be paid
+// twice. Nothing here deducts XP.
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -37,24 +64,50 @@ const RECENT_DAYS = 7 // closed days shown under SKIPPED, and recent payouts
 
 export interface QuestPayout {
   key: string
-  localDate: string // the quest's own day
+  localDate: string // the quest's own day (a week: a day inside it)
   xp: number
   loggedAt: number // when it was paid
+}
+
+// One row of TODAY'S SESSION (the scheduled day's checklist).
+export interface SessionItem {
+  exerciseId: string // 'cardio' for the cardio row
+  section: 'muscle' | 'forearms' | 'abs' | 'cardio'
+  done: number // sets logged today (cardio: minutes)
+  target: number // target sets (cardio: minutes)
+}
+
+export type WeekCellState = 'done' | 'partial' | 'missed' | 'rest' | 'protected' | 'open' | 'upcoming'
+
+export interface WeekCell {
+  date: string
+  scheduled: ScheduleDay
+  state: WeekCellState
+  isToday: boolean
+  walked: boolean // a rest day with the walk complete
 }
 
 export interface QuestView {
   today: string
   healthReadable: boolean
   physical: boolean // health readable AND 'normal' now
+  scheduled: ScheduleDay // today's schedule
+  dayType: DayType
   quests: QuestId[] // today's quests (empty when physical quests are paused)
-  workout: ({ day: string } & Progress) | null // null = no plan day has exercises
+  workout: ({ day: string } & Progress) | null // the credited (best-matching) day; null = no plan
+  scheduledWorkout: ({ day: string } & Progress) | null // the scheduled day's own progress
+  session: SessionItem[] // the scheduled day's checklist (empty on a rest day)
+  doneDays: string[] // muscle days at 80 % today
   cardio: Progress
+  walk: Progress
   todayPaused: boolean // today is protected (health was not normal at some point)
   clockBehind: boolean // device date is not after the last closed day
   recent: QuestDay[] // closed days, newest first
   payouts: QuestPayout[] // quest payments of the last days, newest first
   streak: StreakState
-  restAvailable: boolean // a not-done today would be a free REST day
+  restAvailable: boolean // an unplanned not-done today would be a free REST day
+  week: WeekCell[] // Monday to Sunday of this week
+  weekly: WeekStatus
 }
 
 interface QuestStoreState {
@@ -97,6 +150,32 @@ function awardRow(award: QuestAward, loggedAt: number) {
   }
 }
 
+// One day of the week strip.
+function weekCell(date: string, record: QuestDay | undefined, scheduleNow: ScheduleDay[], today: string): WeekCell {
+  const isToday = date === today
+  const scheduled = record?.scheduled ?? scheduledFor(date, scheduleNow)
+  const rest = scheduled === 'rest'
+  const walk = record?.progress.walk
+  const walked = rest && walk !== undefined && walk.target > 0 && walk.done >= walk.target
+  let state: WeekCellState
+  if (date > today) {
+    state = 'upcoming'
+  } else if (!record) {
+    state = 'protected' // a past day the app never saw: never counted against you
+  } else if (isWorkoutDone(record.progress.workout)) {
+    state = 'done'
+  } else if (record.paused) {
+    state = 'protected'
+  } else if (rest) {
+    state = 'rest'
+  } else if (record.progress.workout && workoutQuestXp(record.progress.workout) > 0) {
+    state = 'partial'
+  } else {
+    state = isToday ? 'open' : 'missed'
+  }
+  return { date, scheduled, state, isToday, walked }
+}
+
 interface SyncResult {
   view: QuestView
   paid: number // payments written by this sync
@@ -125,6 +204,16 @@ async function syncOnce(): Promise<SyncResult> {
       const health = { ready: healthReadable, state, changedAt }
       const physical = physicalAllowed(health)
 
+      // The XP totals must be readable whole numbers. Never "repaired": throwing
+      // rolls the whole sync back, so nothing is half-written.
+      const profile = await db.profile.get(PROFILE_ID)
+      if (profile && (!isWholeXp(profile.hunterXp) || !isWholeXp(profile.physicalXp))) {
+        throw new Error('Could not read your hunter profile, so the quests were not updated.')
+      }
+      const schedule = normalizeSchedule(profile?.weekSchedule)
+      const scheduled = scheduledFor(today, schedule)
+      const dayType = dayTypeOf(scheduled)
+
       // Today's progress, from the logged sets (a deleted set no longer counts).
       const plans = await db.plans.toArray()
       const todaySets = await db.sets.where('localDate').equals(today).toArray()
@@ -139,31 +228,51 @@ async function syncOnce(): Promise<SyncResult> {
         }
       }
       const planIds = (day: string) => plans.find((plan) => plan.day === day)?.exerciseIds ?? []
-      const workout = workoutProgress({
+      const targets: Record<string, number> = {}
+      for (const plan of plans) {
+        Object.assign(targets, plan.targetSets ?? {})
+      }
+      const dailyIds = planIds('daily')
+      const input: WorkoutInput = {
         muscleDays: PLAN_DAYS.filter((day) => day !== 'daily').map((day) => ({
           day,
           exerciseIds: planIds(day),
         })),
-        dailyStrengthIds: planIds('daily').filter((id) => EXERCISES_BY_ID.get(id)?.kind !== 'cardio'),
+        dailyStrengthIds: dailyIds.filter((id) => EXERCISES_BY_ID.get(id)?.kind !== 'cardio'),
         setsToday,
-      })
+        targetFor: (id) => targets[id],
+      }
+      const workout = workoutProgress(input)
+      const scheduledWorkout = scheduled === 'rest' ? null : planDayProgress(input, scheduled)
+      const doneDays = muscleDaysDone(input).filter(isMuscleDay)
       const cardio = cardioProgress(cardioMinutes)
+      const walk = walkProgress(cardioMinutes)
+      // The workout is always kept (training on a rest day still keeps the
+      // streak); cardio minutes count as CARDIO on training days, WALK on rest days.
       const todayProgress: DayProgress = {
         workout: workout ? { done: workout.done, target: workout.target } : { done: 0, target: 0 },
-        cardio,
+        ...(dayType === 'rest' ? { walk } : { cardio }),
+      }
+
+      // TODAY'S SESSION: the scheduled day, then forearms, abs and cardio.
+      const targetOf = (id: string) => (isTargetSets(targets[id]) ? targets[id] : QUEST_RULES.defaultTargetSets)
+      const session: SessionItem[] = []
+      if (scheduled !== 'rest') {
+        for (const id of planIds(scheduled)) {
+          session.push({ exerciseId: id, section: 'muscle', done: setsToday[id] ?? 0, target: targetOf(id) })
+        }
+        for (const section of ['forearms', 'abs'] as const) {
+          for (const id of dailyIds.filter((d) => EXERCISES_BY_ID.get(d)?.group === section)) {
+            session.push({ exerciseId: id, section, done: setsToday[id] ?? 0, target: targetOf(id) })
+          }
+        }
+        session.push({ exerciseId: 'cardio', section: 'cardio', done: cardio.done, target: cardio.target })
       }
 
       // Stored days, oldest first (primary key order).
       const stored = await db.questDays.toArray()
       const lastClosed = [...stored].reverse().find((day) => day.closedAt !== null)?.localDate ?? null
       const clockBehind = lastClosed !== null && today <= lastClosed
-
-      // The XP totals must be readable whole numbers. Never "repaired": throwing
-      // rolls the whole sync back, so nothing is half-written.
-      const profile = await db.profile.get(PROFILE_ID)
-      if (profile && (!isWholeXp(profile.hunterXp) || !isWholeXp(profile.physicalXp))) {
-        throw new Error('Could not read your hunter profile, so the quests were not updated.')
-      }
 
       let days = stored
       const candidates: QuestAward[] = []
@@ -178,10 +287,14 @@ async function syncOnce(): Promise<SyncResult> {
           progress: todayProgress,
           paused: (previous?.paused ?? false) || !physical,
           closedAt: null,
+          scheduled,
+          ...(workout && isMuscleDay(workout.day) ? { workoutDay: workout.day } : {}),
+          doneDays,
         }
 
-        // Close every day before today, in order. Days the app was never
-        // opened get a closed record too (protected unless provably normal).
+        // Close every day before today, in order, with its frozen schedule.
+        // Days the app was never opened get a closed record too (protected
+        // unless provably normal).
         const firstDate = stored.length > 0 ? stored[0].localDate : today
         const byDate = new Map(stored.map((day) => [day.localDate, day]))
         const closing: QuestDay[] = []
@@ -191,10 +304,17 @@ async function syncOnce(): Promise<SyncResult> {
             continue
           }
           if (day) {
-            closing.push({ ...day, closedAt: now })
-            candidates.push(...closeDayAwards(date, day.progress))
+            const frozen: QuestDay = { ...day, scheduled: day.scheduled ?? scheduledFor(date, schedule), closedAt: now }
+            closing.push(frozen)
+            candidates.push(...closeDayAwards(date, day.progress, questsForDay(dayTypeOf(frozen.scheduled))))
           } else {
-            closing.push({ localDate: date, progress: {}, paused: missedDayPaused(date, health) !== false, closedAt: now })
+            closing.push({
+              localDate: date,
+              progress: {},
+              paused: missedDayPaused(date, health) !== false,
+              closedAt: now,
+              scheduled: scheduledFor(date, schedule),
+            })
           }
         }
         await db.questDays.bulkPut([...closing, todayRecord])
@@ -203,7 +323,18 @@ async function syncOnce(): Promise<SyncResult> {
         }
         days = [...byDate.values()].sort((a, b) => (a.localDate < b.localDate ? -1 : 1))
         // Today's quests that reached 100 % pay at once (the rest at day close).
-        candidates.push(...openDayAwards(today, todayProgress))
+        candidates.push(...openDayAwards(today, todayProgress, questsForDay(dayType)))
+
+        // Weekly must-do: every week from the first quest day's week to this one.
+        if (days.length > 0) {
+          for (let monday = weekStart(days[0].localDate); monday <= today; monday = addDays(monday, 7)) {
+            const status = weekStatus(monday, days, schedule, today)
+            const award = weekAward(monday, status.status === 'met', today)
+            if (award) {
+              candidates.push(award)
+            }
+          }
+        }
       }
 
       const closed = days.filter((day) => day.closedAt !== null)
@@ -242,6 +373,12 @@ async function syncOnce(): Promise<SyncResult> {
         .filter((row) => row.source === 'quest')
         .toArray()
       const todayRecord = days.find((day) => day.localDate === today)
+      const monday = weekStart(today)
+      const byDate = new Map(days.map((day) => [day.localDate, day]))
+      const week = Array.from({ length: 7 }, (_, i) => {
+        const date = addDays(monday, i)
+        return weekCell(date, byDate.get(date), schedule, today)
+      })
 
       return {
         paid,
@@ -249,9 +386,15 @@ async function syncOnce(): Promise<SyncResult> {
           today,
           healthReadable,
           physical,
-          quests: generateDailyQuests(health),
+          scheduled,
+          dayType,
+          quests: generateDailyQuests(health, dayType),
           workout,
+          scheduledWorkout,
+          session,
+          doneDays,
           cardio,
+          walk,
           todayPaused: todayRecord?.paused ?? !physical,
           clockBehind,
           recent: closed.slice(-RECENT_DAYS).reverse(),
@@ -265,6 +408,8 @@ async function syncOnce(): Promise<SyncResult> {
             .sort((a, b) => b.loggedAt - a.loggedAt),
           streak,
           restAvailable: restAvailableOn(today, streak.lastRestDate),
+          week,
+          weekly: weekStatus(monday, days, schedule, today),
         },
       }
     },
