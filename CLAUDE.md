@@ -14,7 +14,8 @@ THE SYSTEM is a personal-development RPG (dark, futuristic, Solo Leveling-inspir
 - No new packages without the developer's approval. No git commands unless the developer explicitly asks.
 
 ## Hard rules
-- Everything free. No paid APIs or services, no AI features, no ads, no analytics or trackers.
+- Everything free. No paid APIs or services, no ads, no analytics or trackers. Nothing may ever cost money to build or run.
+  - No AI features in v1 or v2. Any AI in v3 is only allowed if it costs nothing to run (no paid service, no per-use fees, works within the free-only rule). It needs an explicit rule review with the developer before any work starts.
 - All personal data stays on the device (IndexedDB via Dexie). Never hardcode private, medical, financial or personal data, photos, names or emails in source code. The repository is public.
 - No copyrighted artwork or lore text. The hunter figure is an original SVG silhouette.
 - No fake data or fake progress. New profiles start at 0 XP.

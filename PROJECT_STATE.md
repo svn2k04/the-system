@@ -1,6 +1,6 @@
 # PROJECT_STATE.md: THE SYSTEM
 
-Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
+Last updated: after the STATS panel, the mini stats hex and the scroll-on-open rule.
 
 ## Status labels
 - IMPLEMENTED = code exists and passes npm.cmd run build and npx.cmd eslint .
@@ -15,6 +15,13 @@ Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
 - Production check: npm.cmd run build, then npm.cmd run preview, then http://localhost:4173/the-system/
 - Claude Code in VS Code: plan first, manual approval of every edit, no git commands, no package installs unless approved.
 
+Workflow:
+- Claude Code works in manual mode: a plan first, then approval, then one asked-for edit at a time, only in the files named in the task.
+- Claude Code never runs git. The developer commits after each working step with a clear message.
+- No new packages without the developer's approval.
+- Before every commit: npm.cmd run build and npx.cmd eslint . must both pass.
+- Engine self-check: Developer Mode, ENGINE SELF-CHECK, RUN. 209 cases, all must pass. An expected value is never changed just to make a case pass.
+
 ## Hosting
 - LIVE: GitHub Pages at https://svn2k04.github.io/the-system/ (public repository, branch main).
 - Deploy: .github/workflows/deploy.yml runs on every push to main and by hand (Actions tab, Run workflow).
@@ -28,12 +35,13 @@ Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
 
 ## Tech overview
 - Vite + React + TypeScript, mobile-first offline PWA, one user, one iPhone. All data stays on the device.
-- Database: Dexie (IndexedDB) 'the-system', VERSION 5.
-  - v1 profile, v2 health, v3 body, v4 plans (key 'day'), v5 sets ('++id, localDate, [exerciseId+loggedAt]').
+- Database: Dexie (IndexedDB) 'the-system', VERSION 6.
+  - v1 profile, v2 health, v3 body, v4 plans (key 'day'), v5 sets ('++id, localDate, [exerciseId+loggedAt]'), v6 xpAwards ('++id, localDate').
+  - xpAwards is the XP ledger: one row per logged set (also 0 XP rows). A row is never deleted with its set, so XP is never taken away.
   - Rule: never edit an old version. A new version repeats every table and adds an upgrade step.
-- Backup: format 'the-system-backup' VERSION 4. It covers every table: profile, health, body, plans, sets.
+- Backup: format 'the-system-backup' VERSION 5. It covers every table: profile, health, body, plans, sets, xpAwards.
   - The whole file is validated before anything is written, then applied in one transaction.
-  - Files from versions 1 to 3 still import and leave the tables they lack untouched.
+  - Files from every older version still import and leave the tables they lack untouched.
   - Size limit: one shared constant, 20,000,000 characters. Sets are written one compact line each, which fits about 100,000 sets.
   - Restored sets keep their ids, and new sets always get higher ids.
 - Service worker: hand-written (pwa/sw-template.js). No PWA plugin.
@@ -51,29 +59,94 @@ Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
 - main.tsx: imports screens/viewportProbe first, renders App, registers the service worker (production only).
 - App.tsx: loads the profile, health, body and plan stores.
   - It shows a dark loading screen (text appears only after 2 s), SYSTEM ERROR, Awakening, or the shell.
-  - The shell has the header, update banner, hidden viewport readout, content, and a floating tab dock: STATUS, QUESTS, TRAIN, MIND, MORE.
+  - The shell has the pinned header, update banner, hidden viewport readout, content, and a floating tab dock: STATUS, QUESTS, TRAIN, MIND, MORE.
+  - A tab change always opens the new tab at the top; tapping the active tab again glides to the top.
 - screens/:
-  - Awakening, Status
+  - Awakening, Status, SystemHeader (pinned header)
   - Train (PLAN/LOG switch), PlanBuilder, LogWorkout
   - BodyPanel, HealthPanel, DataPanel (export/import), AppInfo (version line)
   - ViewportDebug and viewportProbe (hidden diagnostics)
+- components/: Collapsible, HunterAvatar, StatsHex.
+- hooks/useTabPillDrag.ts: drag the dock's active-tab pill to another tab.
+- theme/rankTheme.ts: turns data/rankThemes.ts into CSS variables.
 - store/:
   - profileStore, healthStore, bodyStore (height 100-250 cm, weight 30-300 kg)
   - planStore (edit queue, refuses edits if not loaded)
-  - logStore (logSet checks the health state inside the database transaction; open lists refresh after each write)
+  - logStore (logSet checks the health state inside the database transaction and writes the XP award in the same transaction; open lists refresh after each write; read-only helpers for today's XP and the stats totals)
+  - strengthStore (the strength summary for STATUS)
 - storage/: db.ts, backup.ts, planRules.ts (six plan days, max 30 exercises per day), logRules.ts (limits per exercise kind, local date).
-- engine/progression.ts: PROVISIONAL. XP for level L = 100 x (L-1)^2, max level 100. Rank E/D/C/B/A from level 10/25/40/60.
-- data/: exercise library, 278 exercises.
-  - Groups: chest, biceps, triceps, shoulders, back, legs, forearms, abs, cardio.
-  - Kinds: weighted, bodyweight, timed, cardio.
-  - index.ts checks for duplicate ids (throws in dev, logs in production).
+- engine/ (pure functions, no React, no database):
+  - ranks.ts: the ladder order E, D, C, B, A, S, NATIONAL, MONARCH.
+  - progression.ts: level curve, level to rank, combined rank (see Progression and XP).
+  - xp.ts and award.ts: XP for one logged set (see Progression and XP).
+  - strength.ts and strengthSummary.ts: strength ratings and the physical gate (see Strength).
+  - stats.ts: the stats hex values (see Stats).
+- data/:
+  - Exercise library, 278 exercises.
+    - Groups: chest, biceps, triceps, shoulders, back, legs, forearms, abs, cardio.
+    - Kinds: weighted, bodyweight, timed, cardio.
+    - index.ts checks for duplicate ids (throws in dev, logs in production).
+  - strengthStandards.ts (published tables), exerciseScoring.ts (how each exercise is scored), rankThemes.ts (rank colours and tier names).
+- assets/avatar-assets/avatar/: the hunter avatar layers.
 - pwa/: registerSW.ts (update detection, RESTART), UpdateBanner.
-- dev/DevPanel: XP and level simulator, dev server only, no database.
+- dev/ (dev server only, hidden in production):
+  - DevPanel: XP and level simulator, rank theme preview (all eight ranks), avatar preview. No database.
+  - engineSelfCheck.ts: ENGINE SELF-CHECK, 209 synthetic cases.
+
+## Progression and XP (PROVISIONAL numbers, tune in the engine files only)
+- Level and rank are calculated from raw XP every time, never stored.
+- Level curve: total XP for level L = 7 x (L-1)^2 (XP_FACTOR 7). MAX_LEVEL 200.
+  - Only ever ease the curve: a lower factor never lowers anyone's level; a higher one would.
+- Level to rank (one table, progression.ts): E 1-9, D 10-29, C 30-59, B 60-99, A 100-139, S 140-169, NATIONAL 170-194, MONARCH 195-200.
+- Hunter rank = the LOWEST of: the level rank, the physical-gate rank (Strength) and the boss-trial ceiling.
+  - The trial ceiling is fixed at E (TRIAL_CEILING_THIS_BATCH) until batch 3, so the real rank stays E until then.
+- XP rules (engine/xp.ts, XP_RULES):
+  - Per set by muscle group (forearms and abs lower), with diminishing returns per group per day.
+  - Exercise and workout bonuses, cardio XP per minute (at most 45 minutes a day), a personal-record bonus (at most 3 a day).
+  - Daily cap 300 training XP. HIGHEST_DAILY_CAP_EVER is 300 and is never lowered (backups are checked against it).
+  - Changing a number affects future awards only. XP is only ever added; nothing deducts it.
+  - Training XP adds the same amount to the Hunter and the Physical totals.
+
+## Strength
+- Six main lifts: bench press, squat, deadlift, overhead press, barbell row, pull-ups.
+- Source: Strength Level tables (credited in the app). The five published tiers are Beginner to Elite.
+  - NATIONAL and MONARCH are the game's own targets: Elite x 1.07 and Elite x 1.15. Not published standards.
+- Estimated 1RM: Epley, 1RM = weight x (1 + reps/30), reps capped at 12, compared with the bodyweight on the day of the set.
+- Pillars: PUSH, PULL, LEGS. The physical gate is the lowest pillar; an unproven pillar holds the gate at E.
+- Every exercise is labelled: published standard, estimated from a related lift (capped at Elite) or personal progress (own improvement, capped at rating 3).
+- Typo guard: a set above MONARCH x 1.25 at its bodyweight does not count until the user confirms it; a set above a per-lift absolute limit never counts.
+
+## Look and feel
+- Rank themes: eight tiers from cold blue (E) to royal red with gold trim (NATIONAL, MONARCH). Colours and tier names live only in data/rankThemes.ts; theme/rankTheme.ts turns them into CSS variables. Every tier can be previewed in Developer Mode.
+- Pinned header: fixed and opaque. It shows the title, the rank chip, the XP line and the level chip.
+  - Its height is one variable, --header-height in index.css. --header-gap (36px) keeps the title below the iPhone status-bar blur: do not lower it without a phone screenshot.
+- Dock: floating glass. The active-tab pill slides between tabs and can be dragged to another tab. The pill is the only element in the dock that uses transform.
+- Collapsible sections:
+  - STATUS: RANK REQUIREMENTS, STATS, MAIN LIFTS, OTHER EXERCISES, ABOUT RATINGS. MORE: BODY, DATA, Developer Mode.
+  - Open or closed is remembered per section on this device (localStorage, '1' or '0' only, never data).
+  - Scroll on open: only after the user opens a section, and only when needed. If the opened section fits between the pinned header and the dock, the page scrolls the minimum so its bottom sits just above the dock (no scroll if it is already fully visible). If it is too tall, its header goes just under the pinned header.
+  - Never scrolls on close, on mount or on restore. Any touch, wheel, pointer press or scroll key stops the glide. Reduced motion: an instant jump by the same rule.
+- Hunter avatar (STATUS card):
+  - Original illustrated layers (16 WebP files: a figure and flames for each rank) in src/assets/avatar-assets/avatar/. The service worker caches them, so they work offline.
+  - Motion uses only transform and opacity on its own leaf layers. It pauses when off screen and is static under reduced motion.
+  - Kill switch: AVATAR_MOTION in components/HunterAvatar.tsx.
+  - If it ever smears or stutters on the iPhone: first set AVATAR_MOTION = false (static figure); a lighter option is fewer embers or no flame-lick layers. The layout does not change either way.
+
+## Stats
+- Six stats on a hexagon: STR, END and DIS are active; VIT, FOC and WIS are locked (shown dim, never with an invented number) until their data exists.
+- Formulas: src/engine/stats.ts; also recorded in the Claude Project doc STAT_FORMULAS.md. PROVISIONAL.
+  - STR = average of the PUSH, PULL and LEGS ratings / 7.
+  - END = square root of (lifetime cardio minutes / 6000), so 100 at 100 hours.
+  - DIS = square root of (days with a logged set / 730), so 100 at 730 days.
+  - Each is rounded down to a whole 0-100. Nothing decays. END only drops if the user deletes a cardio set.
+- Names, explanations and locked flags come from one map, STAT_INFO in stats.ts.
+- Where: a small shape-only hex on the Hunter card (hidden when the card's left column is narrower than 130px), and the STATS panel under the card with a large labelled hex and a list explaining each stat. Both use one calculation.
 
 ## Rules
-- Free only. No paid APIs, no AI features, no ads, no analytics or trackers.
+- Free only. No paid APIs or services, no ads, no analytics or trackers. Nothing may ever cost money to build or run.
+  - No AI features in v1 or v2. Any AI in v3 is only allowed if it costs nothing to run (no paid service, no per-use fees, works within the free-only rule). It needs an explicit rule review with the developer before any work starts.
 - All personal data stays on the device. Never put private, medical, financial, body, photo or personal data (including names) in source code or in this file. The repository is public.
-- No copyrighted artwork or lore. The hunter figure will be an ORIGINAL SVG silhouette.
+- No copyrighted artwork or lore. The hunter figure is ORIGINAL artwork (an illustrated, layered avatar).
 - Health state (Normal, Restricted, Recovery) is chosen only by the user, never by date or timer.
   - Restricted and Recovery pause physical quests and freeze streaks and penalties. Mental and study quests are lightened.
   - Anything that generates or logs physical work must treat anything other than a successfully loaded health state AND 'normal' as "no physical work".
@@ -86,6 +159,9 @@ Last updated: after the iPhone PWA fixes (dock anchoring, dark first paint).
   - Any of these makes the fixed dock stick to the page instead of the screen.
   - Centre the dock with left/right plus margin-inline: auto, never with transform.
   - The boot animation runs only on .shell-header and .shell-content, with fill-mode backwards.
+  - Container queries (which imply contain) only on leaf elements, such as .hunter-main on the STATUS card.
+  - Every screen must work at 380px and 320px wide with no sideways scroll. Tap targets at least 44px.
+  - Theme variables only for colours. No new !important.
 
 ## TESTED BY USER (installed iPhone app unless noted)
 Earlier phases (desktop):
@@ -110,14 +186,27 @@ Installed iPhone app (GitHub Pages):
 - Dark from the first paint: an inline <style> in index.html (html, body background #02040a; color-scheme: dark) plus <meta name="color-scheme" content="dark">.
 - Delayed LOADING text: a normal launch shows a plain dark screen. The text appears only if loading takes longer than 2 s. Errors still show at once.
 
+Laptop and installed iPhone app (later work):
+- Health state selector.
+- Strength display on STATUS (rank requirements, pillars, main lifts).
+- Collapsible sections, including the scroll-on-open rule.
+- Pinned header with the rank and level chips.
+- Dock pill drag.
+- Hunter avatar, all eight ranks previewed.
+- Stats hex on the Hunter card.
+- STATS panel.
+- Tab change opens at the top.
+
 ## IMPLEMENTED, not yet confirmed by the user
-- Database version 5 (sets) with logStore and the health safety rule inside the transaction.
+- Database version 6 (sets and the xpAwards ledger) with logStore and the health safety rule inside the transaction.
 - Plan builder screen (TRAIN, PLAN).
 - Logging screen (TRAIN, LOG): steppers, USE LAST SET, delete with confirmation.
-- Backup version 4 (sets included, 20,000,000-character limit, "Working..." state).
-- UNTESTED: export backup from the installed iPhone app.
-- Error screens for storage failure; a database failure partway through an import (Dexie should cancel the transaction).
+- Backup version 5 (sets and xpAwards included, 20,000,000-character limit, "Working..." state).
+- Error screens for storage failure.
 - XP bar fill animation and levels above 1 in the real Status screen.
+- UNTESTED: export and import on the iPhone.
+- UNTESTED: a database failure partway through an import (Dexie should cancel the transaction).
+- UNTESTED: the update banner on the iPhone (re-test with the current version).
 
 ## Hidden viewport diagnostic readout
 - What: a small monospace readout under the header showing innerHeight, visualViewport, clientHeight, screen height, the real safe-area insets, the dock's position, and OK / OFF by N.
@@ -128,25 +217,30 @@ Installed iPhone app (GitHub Pages):
 - Removable later: delete src/screens/viewportProbe.ts, ViewportDebug.tsx and ViewportDebug.css. Then remove one import line in main.tsx, two lines in App.tsx, and the tap counter in AppInfo.tsx.
 
 ## Parked (known, harmless or optional)
-- Console: a fetch error for the bare sw.js URL. Harmless.
 - Dev server only: a manifest error with the base path doubled. Harmless in production.
+- Console: a fetch error for the bare sw.js URL. Harmless.
 - Build-time label: on GitHub it is UTC time with no label. Small fix later: use UTC in vite.config.ts and add "UTC".
 - Icon: the angular S looks like a 5. Could sharpen the corners in scripts/make-icons.mjs and favicon.svg.
-- Optional: screenshots in the manifest (richer install sheet on some platforms).
 - Startup image (apple-touch-startup-image, 1206 x 2622 for a 402 x 874 @3x iPhone): only if a launch flash returns.
   - iOS reads it only when the app is added to the Home Screen, and removing the app DELETES its data.
   - So: EXPORT BACKUP first. Note that export on the iPhone is still untested.
-- Swipe between tabs (feature idea).
+- Update banner test on the iPhone (current version).
+- Export and import test on the iPhone.
+- XP bar fill: animate with transform on the fill (a leaf) instead of width.
+- Dock backdrop blur: check its cost on the iPhone.
+- A dev-only CHECK LAYOUT button.
+- BODY panel: the load-error path is brittle.
+- Optional: screenshots in the manifest (richer install sheet on some platforms).
+- Renaming the hunter.
+- Removing the hidden viewport readout.
 
-## Roadmap (agreed order)
-1. Visuals and feel: rank colour themes, sound, the original shadow-hunter SVG silhouette that evolves with rank, rank-up effects.
-2. Core gameplay:
-   - Strength-level engine: Epley 1RM = weight x (1 + reps/30) with a rep cap, compared with bodyweight on the day, using reference strength standards chosen by the developer.
-     - Bench press ratios: Beginner 0.67, Novice 0.92, Intermediate 1.23, Advanced 1.58, Elite 1.96. Squat intermediate about 1.6, deadlift about 1.9.
-     - Other lifts: reliable sources shown to the developer first; never invented.
-     - Each exercise is labelled: published standard, estimated from a related lift, or personal progress.
-   - XP rules.
-   - Hunter ladder E, D, C, B, A, S, NATIONAL, MONARCH (names in one list), level cap 200, physical rank gates from Rank E.
-   - Quest engine: daily, weekly, monthly, emergency, hidden, boss.
-3. Encrypted backup (AES-GCM, PBKDF2 or similar, random salt, unique IV) BEFORE real personal use.
-4. Everything else: achievements and titles, adaptive difficulty, sleep, study, finance, analytics, optional private photos, renaming the hunter, removing the viewport readout, and the parked items above.
+## Build order (locked v1 scope)
+- Batch 3: quest engine (daily, weekly, monthly, emergency, hidden and boss quests; boss trials replace the E trial ceiling; habits XP; App.tsx switches to the strength store for the rank and theme).
+- Batch 4: mind and body tracking (sleep log, meditation timer, mood check-in; these unlock VIT and FOC).
+- Batch 5: training extras (cardio extras, rest timer, PRs and charts, history calendar).
+- Batch 6: achievements and titles (about 30 to 40).
+- Batch 7: encrypted backup (AES-GCM with PBKDF2) and settings; must be done before real personal use.
+- Batch 8: visuals and audio (floating XP pop-up, level-up flourish, rank-up cinematic, animated background, synthesized sounds, swipe between tabs).
+- Batch 9: polish, Developer Mode tests and the iPhone pass, including the iPhone export/import test.
+- v2: study (unlocks WIS), career, finance.
+- v3: AI features, only if they cost nothing to run and only after an explicit rule review (see Rules).
