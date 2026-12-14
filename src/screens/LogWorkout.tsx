@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import './LogWorkout.css'
 import { EXERCISES_BY_ID } from '../data'
 import type { ExerciseKind } from '../data/exerciseTypes'
+import { kgText, lastTime } from '../engine/lastTime'
 import { getLevelProgress } from '../engine/progression'
 import { XP_RULES } from '../engine/xp'
 import type { XpBreakdown } from '../engine/xp'
@@ -494,6 +495,11 @@ function LogWorkout() {
   const historyLoaded = history !== null && history.exerciseId === selected
   const historyFailed = selected !== null && historyDoneFor === selected && !historyLoaded
   const lastSet = historyLoaded && history.sets.length > 0 ? history.sets[0] : null
+  // LAST TIME (display only): from the history and today's date already loaded.
+  const lastInfo =
+    exercise && history !== null && history.exerciseId === selected && today !== null
+      ? lastTime({ kind: exercise.kind, equipment: exercise.equipment, sets: history.sets, today: today.date })
+      : null
 
   function renderSetRow(set: SetRecord, label: string) {
     const armed = armedId === set.id
@@ -696,6 +702,34 @@ function LogWorkout() {
               </Fragment>
             )
           })}
+
+          {lastInfo && (
+            <div className="log-last">
+              {lastInfo.lastDate !== null && (
+                <p>
+                  <span className="log-label">LAST SESSION · {formatDay(lastInfo.lastDate).toUpperCase()}</span>
+                  {lastInfo.lastSets.map(formatSet).join(' · ')}
+                </p>
+              )}
+              {lastInfo.best && (
+                <p>
+                  <span className="log-label">BEST SET · LAST 50 SETS</span>
+                  {formatSet(lastInfo.best.set)}
+                  {lastInfo.best.basis === 'e1rm' && lastInfo.best.e1rm !== null
+                    ? ` · EST. 1RM ${kgText(lastInfo.best.e1rm)} KG (EPLEY)`
+                    : lastInfo.best.basis === 'reps'
+                      ? ' · MOST REPS'
+                      : ' · LONGEST'}
+                </p>
+              )}
+              {lastInfo.suggestion && (
+                <p>
+                  {lastInfo.lastDate !== null && <span className="log-label">NEXT</span>}
+                  {lastInfo.suggestion}
+                </p>
+              )}
+            </div>
+          )}
 
           {FORM_FIELDS[exercise.kind].some((info) => WEIGHT_FIELDS.includes(info.field)) && (
             <div className="log-steps">

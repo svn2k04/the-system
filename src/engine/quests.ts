@@ -572,15 +572,19 @@ export function weekStatus(
     }
   }
 
-  const required = Math.min(trainingDays, MUSCLE_DAYS.length)
+  const baseRequired = Math.min(trainingDays, MUSCLE_DAYS.length)
   const target = trainingDays * QUEST_RULES.weeklyCardio.neededPerDay
   const doneList = MUSCLE_DAYS.filter((day) => done.has(day))
   let status: WeekStatus['status'] = 'open'
   if (trainingDays === 0 && !walkRequired) {
     status = 'none'
-  } else if (doneList.length >= required && cardioCounted >= target && (!walkRequired || walkDone)) {
+  } else if (doneList.length >= baseRequired && cardioCounted >= target && (!walkRequired || walkDone)) {
     status = 'met'
   }
+  // Work on a paused day can lift the shown requirement up to what was done,
+  // never above it; it never changes whether the week is met (done >= the
+  // larger of the two is true exactly when done >= baseRequired).
+  const required = Math.max(baseRequired, doneList.length)
   return {
     monday,
     status,

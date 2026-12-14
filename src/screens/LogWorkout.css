@@ -286,6 +286,24 @@
   margin-bottom: 6px;
 }
 
+/* LAST TIME block (read-only): last session, best set, next step. */
+.log-panel .log-last {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+}
+
+.log-panel .log-last p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.log-panel .log-last p:last-child {
+  margin-bottom: 0;
+}
+
 .log-stepper-row {
   display: flex;
   gap: 8px;

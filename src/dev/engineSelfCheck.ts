@@ -82,7 +82,9 @@ import { BACKUP_VERSION, backupToText, parseBackup } from '../storage/backup'
 import type { BackupFile } from '../storage/backup'
 import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
 import type { SetValues } from '../storage/logRules'
-import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+import type { Equipment, ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+import { kgText, lastTime } from '../engine/lastTime'
+import type { HistorySet } from '../engine/lastTime'
 
 export interface CheckResult {
   name: string
@@ -1588,6 +1590,151 @@ export function runEngineSelfCheck(): CheckReport {
     ]
       .map((ids) => missingGatePillars(ids).join(',') || '-')
       .join(' / '),
+  )
+
+  // 110. Work on a paused day lifts the SHOWN requirement up to what was done,
+  // never changes met / open / none (same week and helpers as case 106).
+  const pausedTrained = fullWeek([30, 30, 30, 30, 30, 30])
+  pausedTrained[3] = weekDay(3, { paused: true, done: ['shoulders'], cardio: 30 })
+  text('110. Thursday paused but shoulders trained', 'met, days 6/6, cardio 180/125, walk yes', week(pausedTrained))
+  const pausedDuplicate = fullWeek([30, 30, 30, 30, 30, 30])
+  pausedDuplicate[3] = weekDay(3, { paused: true, done: ['chest'], cardio: 0 })
+  text('110. Thursday paused, chest trained again', 'met, days 5/5, cardio 150/125, walk yes', week(pausedDuplicate))
+  text(
+    '110. every day paused, Monday chest trained',
+    'none, days 1/1, cardio 30/0, walk n/a',
+    week(WEEK.map((_day, i) => weekDay(i, i === 0 ? { paused: true, done: ['chest'], cardio: 30 } : { paused: true }))),
+  )
+  const twoPausedTrained = fullWeek([30, 30, 30, 30, 30, 30])
+  twoPausedTrained[3] = weekDay(3, { paused: true, done: ['shoulders'], cardio: 30 })
+  twoPausedTrained[4] = weekDay(4, { paused: true, done: ['biceps'], cardio: 30 })
+  text(
+    '110. Thursday and Friday paused but trained',
+    'met, days 6/6, cardio 180/100, walk yes',
+    week(twoPausedTrained),
+  )
+
+  // 111-118. LAST TIME (display only), today = 2026-12-14. Synthetic sets.
+  let clock = 0
+  const hs = (localDate: string, values: Partial<HistorySet>): HistorySet => {
+    clock += 1
+    return {
+      localDate,
+      loggedAt: clock,
+      weightKg: null,
+      reps: null,
+      addedWeightKg: null,
+      seconds: null,
+      minutes: null,
+      ...values,
+    }
+  }
+  const lift = (localDate: string, weightKg: number | null, reps: number | null) => hs(localDate, { weightKg, reps })
+  const setLine = (kind: ExerciseKind, s: HistorySet) => {
+    switch (kind) {
+      case 'weighted':
+        return `${kgText(s.weightKg ?? 0)}x${s.reps}`
+      case 'bodyweight':
+        return `${s.reps} reps${s.addedWeightKg ? ` +${kgText(s.addedWeightKg)}` : ''}`
+      case 'timed':
+        return `${s.seconds}s`
+      case 'cardio':
+        return `${s.minutes}min`
+    }
+  }
+  const lastTimeOf = (kind: ExerciseKind, equipment: Equipment, sets: HistorySet[]) =>
+    lastTime({ kind, equipment, sets, today: '2026-12-14' })
+  const lastTimeText = (kind: ExerciseKind, equipment: Equipment, sets: HistorySet[]) => {
+    const r = lastTimeOf(kind, equipment, sets)
+    const last = r.lastDate ? `last ${r.lastDate}: ${r.lastSets.map((s) => setLine(kind, s)).join(', ')}` : 'last -'
+    const basis = r.best?.basis === 'e1rm' ? `e1rm ${r.best.e1rm}` : r.best?.basis === 'reps' ? 'most' : 'longest'
+    const best = r.best ? `best ${setLine(kind, r.best.set)} ${basis}` : 'best -'
+    return `${last} | ${best} | ${r.suggestion ?? '-'}`
+  }
+  const suggestionOf = (kind: ExerciseKind, equipment: Equipment, sets: HistorySet[]) =>
+    lastTimeOf(kind, equipment, sets).suggestion ?? '-'
+
+  text(
+    '111. LAST TIME: barbell, no history',
+    'last - | best - | FIRST TIME: PICK A WEIGHT YOU CAN LIFT 8 TO 12 TIMES',
+    lastTimeText('weighted', 'barbell', []),
+  )
+  text(
+    '112. LAST TIME: barbell, every top set at 12 reps',
+    'last 2026-12-10: 60x12, 60x12 | best 60x12 e1rm 84 | TRY 62.5 KG. AIM FOR 8 REPS.',
+    lastTimeText('weighted', 'barbell', [
+      lift('2026-12-07', 57.5, 10),
+      lift('2026-12-10', 60, 12),
+      lift('2026-12-10', 60, 12),
+    ]),
+  )
+  text(
+    '113. LAST TIME: barbell, warm-up ignored, weakest set 9',
+    'last 2026-12-10: 40x15, 60x12, 60x9 | best 60x12 e1rm 84 | STAY AT 60 KG. AIM FOR 10 REPS ON YOUR WEAKEST SET.',
+    lastTimeText('weighted', 'barbell', [
+      lift('2026-12-10', 40, 15),
+      lift('2026-12-10', 60, 12),
+      lift('2026-12-10', 60, 9),
+    ]),
+  )
+  text(
+    "114. LAST TIME: barbell, today's sets excluded",
+    'last 2026-12-10: 60x8 | best 60x8 e1rm 76 | STAY AT 60 KG. AIM FOR 9 REPS ON YOUR WEAKEST SET.',
+    lastTimeText('weighted', 'barbell', [
+      lift('2026-12-14', 70, 12),
+      lift('2026-12-10', 60, 8),
+      lift('2026-12-03', 55, 10),
+    ]),
+  )
+  const twelves = (weightKg: number) => [lift('2026-12-10', weightKg, 12), lift('2026-12-10', weightKg, 12)]
+  text(
+    '115. LAST TIME increments: dumbbell 8 / 10 / 12, machine 45, cable 20, kettlebell 16, band 10',
+    'TRY 9 KG. AIM FOR 8 REPS. / TRY 12 KG. AIM FOR 8 REPS. / TRY 14 KG. AIM FOR 8 REPS. / TRY 47.5 KG. AIM FOR 8 REPS. / TRY 22.5 KG. AIM FOR 8 REPS. / TRY 20 KG. AIM FOR 8 REPS. / ADD A LITTLE LOAD. AIM FOR 8 REPS.',
+    (
+      [
+        ['dumbbell', 8],
+        ['dumbbell', 10],
+        ['dumbbell', 12],
+        ['machine', 45],
+        ['cable', 20],
+        ['kettlebell', 16],
+        ['band', 10],
+      ] as [Equipment, number][]
+    )
+      .map(([equipment, kg]) => suggestionOf('weighted', equipment, twelves(kg)))
+      .join(' / '),
+  )
+  const bw = (reps: number, addedWeightKg: number | null = null) => hs('2026-12-10', { reps, addedWeightKg })
+  const bwBest = (sets: HistorySet[]) => {
+    const best = lastTimeOf('bodyweight', 'bodyweight', sets).best
+    return best ? `${setLine('bodyweight', best.set)} most: ` : ''
+  }
+  const bwA = [bw(12), bw(14)]
+  const bwE = [bw(15), bw(8, 5)]
+  text(
+    '116. LAST TIME bodyweight: 12+14 / 10+8 / +5 kg 12+12 / none / 15 then 8 at +5',
+    '14 reps most: AIM FOR 13 REPS, OR TRY +2.5 KG AND AIM FOR 8 REPS. / STAY AT BODYWEIGHT. AIM FOR 9 REPS ON YOUR WEAKEST SET. / AIM FOR 13 REPS, OR TRY +7.5 KG AND AIM FOR 8 REPS. / FIRST TIME: AIM FOR 8 TO 12 CLEAN REPS. / 15 reps most: STAY AT +5 KG. AIM FOR 9 REPS ON YOUR WEAKEST SET.',
+    [
+      bwBest(bwA) + suggestionOf('bodyweight', 'bodyweight', bwA),
+      suggestionOf('bodyweight', 'bodyweight', [bw(10), bw(8)]),
+      suggestionOf('bodyweight', 'bodyweight', [bw(12, 5), bw(12, 5)]),
+      suggestionOf('bodyweight', 'bodyweight', []),
+      bwBest(bwE) + suggestionOf('bodyweight', 'bodyweight', bwE),
+    ].join(' / '),
+  )
+  text(
+    '117. LAST TIME timed / cardio / timed with no history',
+    'last 2026-12-10: 45s, 40s | best 45s longest | - / last 2026-12-12: 30min | best 45min longest | - / last - | best - | FIRST TIME: NO EARLIER SESSION.',
+    [
+      lastTimeText('timed', 'bodyweight', [hs('2026-12-10', { seconds: 45 }), hs('2026-12-10', { seconds: 40 })]),
+      lastTimeText('cardio', 'other', [hs('2026-12-01', { minutes: 45 }), hs('2026-12-12', { minutes: 30 })]),
+      lastTimeText('timed', 'bodyweight', []),
+    ].join(' / '),
+  )
+  text(
+    '118. LAST TIME: sets missing their numbers are ignored',
+    'last - | best - | FIRST TIME: PICK A WEIGHT YOU CAN LIFT 8 TO 12 TIMES',
+    lastTimeText('weighted', 'barbell', [lift('2026-12-10', null, 10), lift('2026-12-10', 50, 0)]),
   )
 
   const passed = results.filter((r) => r.pass).length
