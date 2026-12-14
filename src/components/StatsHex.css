@@ -24,26 +24,48 @@
   height: auto;
 }
 
+/* Line widths are SCREEN pixels: non-scaling-stroke keeps them the same at
+   any SVG size (it is an SVG paint setting, not a transform).
+   Mini (64px): grid 0.45, outer ring 0.6, shape outline 0.65.
+   Full (200px): grid 0.6, outer ring 0.8, shape outline 1.2. */
+.stats-ring,
+.stats-spoke,
+.stats-shape {
+  vector-effect: non-scaling-stroke;
+}
+
 .stats-ring,
 .stats-spoke {
   fill: none;
   stroke: rgba(var(--accent-rgb), 0.18);
-  stroke-width: 0.6;
+  stroke-width: 0.45px;
+}
+
+.stats-ring-outer {
+  stroke-width: 0.6px;
 }
 
 .stats-shape {
   fill: rgba(var(--accent-rgb), 0.22);
   stroke: var(--accent);
-  stroke-width: 1.2;
+  stroke-width: 0.65px;
   stroke-linejoin: round;
 }
 
-.stats-dot {
-  fill: var(--accent);
+.stats-hex-full .stats-ring,
+.stats-hex-full .stats-spoke {
+  stroke-width: 0.6px;
 }
 
-.stats-shape,
-.stats-dot {
+.stats-hex-full .stats-ring-outer {
+  stroke-width: 0.8px;
+}
+
+.stats-hex-full .stats-shape {
+  stroke-width: 1.2px;
+}
+
+.stats-shape {
   animation: stats-in var(--anim-panel) var(--anim-ease) both;
 }
 
@@ -64,17 +86,10 @@
   fill: var(--accent);
 }
 
-/* Locked stats: dim name, a dim "—" instead of a value, and a short dash at
-   the outer ring. */
+/* Locked stats: dim name and a dim "—" instead of a value. */
 .stats-label-locked,
 .stats-value-locked {
   fill: var(--text-dim);
-  opacity: 0.55;
-}
-
-.stats-lock {
-  stroke: var(--text-dim);
-  stroke-width: 1;
   opacity: 0.55;
 }
 
@@ -88,8 +103,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stats-shape,
-  .stats-dot {
+  .stats-shape {
     animation: none;
   }
 }
