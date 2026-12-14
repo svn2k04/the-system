@@ -13,6 +13,7 @@ import Awakening from './screens/Awakening'
 import BodyPanel from './screens/BodyPanel'
 import DataPanel from './screens/DataPanel'
 import HealthPanel from './screens/HealthPanel'
+import Quests from './screens/Quests'
 import Status from './screens/Status'
 import SystemHeader from './screens/SystemHeader'
 import Train from './screens/Train'
@@ -20,6 +21,7 @@ import { useBodyStore } from './store/bodyStore'
 import { useHealthStore } from './store/healthStore'
 import { usePlanStore } from './store/planStore'
 import { useProfileStore } from './store/profileStore'
+import { useQuestStore } from './store/questStore'
 import { applyRankTheme, useRankPreview } from './theme/rankTheme'
 
 type Tab = 'status' | 'quests' | 'train' | 'mind' | 'more'
@@ -42,6 +44,7 @@ function App() {
   const loadHealth = useHealthStore((state) => state.load)
   const loadBody = useBodyStore((state) => state.load)
   const loadPlans = usePlanStore((state) => state.load)
+  const syncQuests = useQuestStore((state) => state.sync)
 
   useEffect(() => {
     void load()
@@ -49,6 +52,19 @@ function App() {
     void loadBody()
     void loadPlans()
   }, [load, loadHealth, loadBody, loadPlans])
+
+  // Daily quests: closes finished days and pays quest XP. On start, and each
+  // time the app comes back to the screen (a new day may have begun).
+  useEffect(() => {
+    void syncQuests()
+    function onVisible() {
+      if (document.visibilityState === 'visible') {
+        void syncQuests()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [syncQuests])
 
   // Rank colour theme. Real rank from the same maths as Status; the
   // dev-only preview (memory only, never saved) is ignored in production.
@@ -132,6 +148,8 @@ function App() {
   let content
   if (tab === 'status' && profile) {
     content = <Status key="status" profile={profile} />
+  } else if (tab === 'quests') {
+    content = <Quests key="quests" />
   } else if (tab === 'train') {
     content = <Train key="train" />
   } else if (tab === 'more') {

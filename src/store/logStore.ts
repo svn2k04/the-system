@@ -9,6 +9,7 @@ import type { SetRecord } from '../storage/db'
 import { checkSetInput, toLocalDate } from '../storage/logRules'
 import type { SetInput } from '../storage/logRules'
 import { useProfileStore } from './profileStore'
+import { useQuestStore } from './questStore'
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -71,8 +72,9 @@ function readDay(date: string): Promise<SetRecord[]> {
   return db.sets.where('localDate').equals(date).sortBy('loggedAt')
 }
 
-// Read only. Today's training XP for the day of this set (the sum of the award
-// history on that date), or null if it cannot be read. Writes nothing.
+// Read only. The TRAINING XP of the day of this set (the sum of that date's
+// training award rows; quest rows do not count towards the training limit), or
+// null if it cannot be read. Writes nothing.
 export async function readDayTrainingXp(setId: number): Promise<number | null> {
   try {
     return await db.transaction('r', [db.sets, db.xpAwards], async () => {
@@ -81,7 +83,9 @@ export async function readDayTrainingXp(setId: number): Promise<number | null> {
         return null
       }
       const awards = await db.xpAwards.where('localDate').equals(saved.localDate).toArray()
-      return awards.reduce((sum, award) => sum + award.hunter, 0)
+      return awards
+        .filter((award) => award.source === 'training')
+        .reduce((sum, award) => sum + award.hunter, 0)
     })
   } catch {
     return null
@@ -303,6 +307,8 @@ export const useLogStore = create<LogStoreState>((set, get) => {
         await refreshOpenLists()
         // The header bar and STATUS read the profile store: reload it from the database.
         await useProfileStore.getState().load()
+        // Quest progress follows the logged sets (it reports its own errors).
+        await useQuestStore.getState().sync()
         return true
       }),
 
@@ -333,6 +339,8 @@ export const useLogStore = create<LogStoreState>((set, get) => {
 
         set({ validationError: null })
         await refreshOpenLists()
+        // A deleted set no longer counts towards today's quests (XP already paid stays).
+        await useQuestStore.getState().sync()
         return true
       }),
   }

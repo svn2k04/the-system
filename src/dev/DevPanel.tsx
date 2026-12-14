@@ -12,6 +12,8 @@ import {
   levelToRank,
   xpRequiredForLevel,
 } from '../engine/progression'
+import { addDays, closeDayAwards, dayResult, foldStreak } from '../engine/quests'
+import type { DayProgress } from '../engine/quests'
 import { RANK_THEMES, getRankTheme } from '../data/rankThemes'
 import { useRankPreview } from '../theme/rankTheme'
 import { runEngineSelfCheck } from './engineSelfCheck'
@@ -19,6 +21,76 @@ import type { CheckReport } from './engineSelfCheck'
 
 // One jump button per rank, read from the engine's level-to-rank table.
 const RANK_JUMPS = LEVEL_RANKS.map((step) => ({ label: step.rank, level: step.minLevel }))
+
+// QUEST SIMULATOR: synthetic days in memory only (pure engine, no store, no
+// database). The start date is made up and never a real day of the user.
+const SIM_START = '2030-01-01'
+const SIM_DAYS: Record<'done' | 'partial' | 'notdone' | 'paused', { progress: DayProgress; paused: boolean }> = {
+  done: { progress: { workout: { done: 15, target: 15 }, cardio: { done: 30, target: 30 } }, paused: false },
+  partial: { progress: { workout: { done: 9, target: 15 }, cardio: { done: 0, target: 30 } }, paused: false },
+  notdone: { progress: { workout: { done: 0, target: 15 }, cardio: { done: 0, target: 30 } }, paused: false },
+  paused: { progress: {}, paused: true },
+}
+
+function QuestSimulator() {
+  const [days, setDays] = useState<{ progress: DayProgress; paused: boolean }[]>([])
+  const add = (kind: keyof typeof SIM_DAYS, times = 1) =>
+    setDays((list) => [...list, ...Array.from({ length: times }, () => SIM_DAYS[kind])])
+
+  const dated = days.map((day, i) => ({ ...day, date: addDays(SIM_START, i) }))
+  const streak = foldStreak(dated.map((day) => ({ date: day.date, result: dayResult(day) })))
+  const questXp = dated
+    .flatMap((day) => closeDayAwards(day.date, day.progress))
+    .reduce((sum, award) => sum + award.xp, 0)
+  const milestoneXp = streak.milestones.reduce((sum, award) => sum + award.xp, 0)
+
+  return (
+    <>
+      <h3 className="dev-title" style={{ marginTop: 24 }}>
+        QUEST SIMULATOR
+      </h3>
+      <p className="dev-line">Synthetic days in memory only. No database, never touches real data.</p>
+      <div className="dev-jumps">
+        <button type="button" className="dev-jump" onClick={() => add('done')}>
+          DONE
+        </button>
+        <button type="button" className="dev-jump" onClick={() => add('partial')}>
+          PARTIAL 60%
+        </button>
+        <button type="button" className="dev-jump" onClick={() => add('notdone')}>
+          NOT DONE
+        </button>
+        <button type="button" className="dev-jump" onClick={() => add('paused')}>
+          PAUSED
+        </button>
+        <button type="button" className="dev-jump" onClick={() => add('notdone', 3)}>
+          SKIP 3 DAYS
+        </button>
+        <button type="button" className="dev-jump" onClick={() => setDays([])}>
+          RESET
+        </button>
+      </div>
+      <div className="dev-result">
+        <p className="dev-line">DAYS: {days.length}</p>
+        <p className="dev-line">
+          OUTCOMES: {streak.outcomes.length === 0 ? 'none' : streak.outcomes.map((o) => o.toUpperCase()).join(', ')}
+        </p>
+        <p className="dev-line">
+          STREAK {streak.count} · LONGEST {streak.longest} · SHIELDS {streak.shields}
+        </p>
+        <p className="dev-line">
+          MILESTONES:{' '}
+          {streak.milestones.length === 0
+            ? 'none'
+            : streak.milestones.map((m) => `${m.key} +${m.xp} XP`).join(', ')}
+        </p>
+        <p className="dev-line">
+          WOULD PAY: QUESTS +{questXp} XP, MILESTONES +{milestoneXp} XP
+        </p>
+      </div>
+    </>
+  )
+}
 
 // Test tool only. Uses no database and never touches real data.
 function DevPanel() {
@@ -164,6 +236,8 @@ function DevPanel() {
       <div style={{ display: 'flex', justifyContent: 'center', margin: '22px 0 10px' }}>
         <HunterAvatar rank={previewRank ?? realRank} size={120} />
       </div>
+
+      <QuestSimulator />
 
       <h3 className="dev-title" style={{ marginTop: 24 }}>
         ENGINE SELF-CHECK

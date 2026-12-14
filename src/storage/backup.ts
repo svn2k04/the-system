@@ -5,6 +5,7 @@ import type {
   HealthState,
   PlanRecord,
   Profile,
+  QuestDay,
   SetRecord,
   XpAward,
 } from './db'
@@ -16,6 +17,13 @@ import { MUSCLE_GROUP_LABELS } from '../data/exerciseTypes'
 import type { ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
 import { HIGHEST_DAILY_CAP_EVER } from '../engine/xp'
 import {
+  DAILY_QUESTS,
+  HIGHEST_QUEST_XP_PER_DAY_EVER,
+  MAX_PROGRESS_VALUE,
+  parseQuestKey,
+} from '../engine/quests'
+import type { DayProgress, QuestId } from '../engine/quests'
+import {
   MAX_HEIGHT_CM,
   MAX_WEIGHT_KG,
   MIN_HEIGHT_CM,
@@ -23,7 +31,8 @@ import {
 } from '../store/bodyStore'
 
 export const BACKUP_FORMAT = 'the-system-backup'
-export const BACKUP_VERSION = 5
+// Version 6 (batch 3a): quest days, and quest payments in the XP award history.
+export const BACKUP_VERSION = 6
 
 // Largest backup file accepted, in characters. Shared with the import screen.
 // About 200 characters per logged set plus about 225 per XP award, so
@@ -44,6 +53,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const MAX_AWARDS = 500_000
 const GROUPS = Object.keys(MUSCLE_GROUP_LABELS) as MuscleGroup[]
 const PART_KEYS = ['setXp', 'exerciseXp', 'workoutXp', 'cardioXp', 'prXp'] as const
+const MAX_QUEST_DAYS = 100_000
 
 export interface BackupFile {
   format: string
@@ -64,6 +74,9 @@ export interface BackupFile {
     // undefined = not part of this backup (versions 1 to 4), so current awards are kept.
     // [] = the backup had none, so importing clears them.
     xpAwards?: XpAward[]
+    // undefined = not part of this backup (versions 1 to 5), so current quest days are kept.
+    // [] = the backup had none, so importing clears them.
+    questDays?: QuestDay[]
   }
 }
 
@@ -78,7 +91,7 @@ export async function buildBackup(): Promise<BackupFile> {
   // from the same moment (a set logged mid-export cannot make them disagree).
   return db.transaction(
     'r',
-    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards],
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays],
     async () => {
       const profile = await db.profile.get(PROFILE_ID)
       const health = await db.health.get(HEALTH_ID)
@@ -86,6 +99,7 @@ export async function buildBackup(): Promise<BackupFile> {
       const plans = await db.plans.toArray()
       const sets = (await db.sets.toArray()).map(cleanSet)
       const xpAwards = (await db.xpAwards.toArray()).map(cleanAward)
+      const questDays = (await db.questDays.toArray()).map(cleanQuestDay)
       return {
         format: BACKUP_FORMAT,
         version: BACKUP_VERSION,
@@ -97,6 +111,7 @@ export async function buildBackup(): Promise<BackupFile> {
           plans,
           sets,
           xpAwards,
+          questDays,
         },
       }
     },
@@ -122,13 +137,15 @@ function cleanSet(set: SetRecord): SetRecord {
   }
 }
 
-// An XP award with exactly the known fields, in a fixed order.
+// An XP award with exactly the known fields, in a fixed order. Training rows
+// keep exactly their version-5 shape (no quest fields at all).
 function cleanAward(award: XpAward): XpAward {
   return {
     id: award.id,
     loggedAt: award.loggedAt,
     localDate: award.localDate,
     source: award.source,
+    ...(award.source === 'quest' ? { questKey: award.questKey, questXp: award.questXp } : {}),
     setId: award.setId,
     exerciseId: award.exerciseId,
     group: award.group,
@@ -140,6 +157,18 @@ function cleanAward(award: XpAward): XpAward {
     hunter: award.hunter,
     physical: award.physical,
   }
+}
+
+// A quest day with exactly the known fields, in a fixed order.
+function cleanQuestDay(day: QuestDay): QuestDay {
+  const progress: DayProgress = {}
+  for (const id of DAILY_QUESTS) {
+    const p = day.progress?.[id]
+    if (p) {
+      progress[id] = { done: p.done, target: p.target }
+    }
+  }
+  return { localDate: day.localDate, progress, paused: day.paused, closedAt: day.closedAt }
 }
 
 // What the device holds right now, so the import screen can warn before replacing it.
@@ -157,9 +186,9 @@ export async function readCurrentExtras(): Promise<{
   return { hasBody: body !== undefined, planExercises, setCount, awardCount }
 }
 
-// Readable at the top level, but one compact line per logged set and per XP
-// award, to keep the file small.
-const COMPACT_LISTS = ['sets', 'xpAwards'] as const
+// Readable at the top level, but one compact line per logged set, per XP
+// award and per quest day, to keep the file small.
+const COMPACT_LISTS = ['sets', 'xpAwards', 'questDays'] as const
 
 export function backupToText(backup: BackupFile): string {
   const lists = COMPACT_LISTS.filter((key) => backup.data[key] !== undefined)
@@ -410,9 +439,12 @@ function isWholeId(value: unknown): value is number {
 }
 
 // The XP award history (version 5 and above). Rejects only what no genuine
-// file can contain. Each part, each row and each day must stay within
-// HIGHEST_DAILY_CAP_EVER (never lowered, so older files keep importing).
-function validateXpAwards(value: unknown): XpAward[] | string {
+// file can contain. Training rows: each part, each row and each day must stay
+// within HIGHEST_DAILY_CAP_EVER. Quest rows (version 6 and above, allowQuest):
+// a known, unique quest key; no training parts; each day's quest XP within
+// HIGHEST_QUEST_XP_PER_DAY_EVER. Both ceilings are never lowered, so older
+// files keep importing.
+function validateXpAwards(value: unknown, allowQuest: boolean): XpAward[] | string {
   if (!Array.isArray(value)) {
     return 'XP awards are missing from this backup.'
   }
@@ -420,7 +452,9 @@ function validateXpAwards(value: unknown): XpAward[] | string {
     return 'This backup has too many XP awards.'
   }
   const seenIds = new Set<number>()
+  const seenQuestKeys = new Set<string>()
   const perDay = new Map<string, number>()
+  const questPerDay = new Map<string, number>()
   const awards: XpAward[] = []
   for (let index = 0; index < value.length; index++) {
     const problem = (reason: string) =>
@@ -446,6 +480,14 @@ function validateXpAwards(value: unknown): XpAward[] | string {
     const localDate = entry.localDate
     if (!isRealLocalDate(localDate)) {
       return problem('its date is not valid.')
+    }
+    if (entry.source === 'quest' && allowQuest) {
+      const award = validateQuestAward(entry, id, loggedAt, localDate, seenQuestKeys, questPerDay)
+      if (typeof award === 'string') {
+        return problem(award)
+      }
+      awards.push(award)
+      continue
     }
     if (entry.source !== 'training') {
       return problem('its source is not known.')
@@ -508,6 +550,131 @@ function validateXpAwards(value: unknown): XpAward[] | string {
     })
   }
   return awards
+}
+
+// One quest payment row (version 6 and above). Returns the clean row, or the
+// reason it is not valid. Updates the seen keys and the per-day quest totals.
+function validateQuestAward(
+  entry: Record<string, unknown>,
+  id: number,
+  loggedAt: number,
+  localDate: string,
+  seenQuestKeys: Set<string>,
+  questPerDay: Map<string, number>,
+): XpAward | string {
+  const questKey = entry.questKey
+  const meaning = parseQuestKey(questKey)
+  if (typeof questKey !== 'string' || meaning === null) {
+    return 'its quest key is not known.'
+  }
+  // A quest row carries the quest's own day (a milestone: the day it was reached).
+  if (meaning.date !== null && meaning.date !== localDate) {
+    return 'its quest key does not match its date.'
+  }
+  if (seenQuestKeys.has(questKey)) {
+    return `quest key ${questKey} is used twice.`
+  }
+  seenQuestKeys.add(questKey)
+  if (entry.setId !== null || entry.exerciseId !== null || entry.group !== null) {
+    return 'a quest award cannot name a set, an exercise or a muscle group.'
+  }
+  for (const key of PART_KEYS) {
+    if (entry[key] !== 0) {
+      return 'a quest award cannot carry training XP.'
+    }
+  }
+  const questXp = entry.questXp
+  if (!isCount(questXp) || questXp === 0 || questXp > HIGHEST_QUEST_XP_PER_DAY_EVER) {
+    return `questXp must be a whole number from 1 to ${HIGHEST_QUEST_XP_PER_DAY_EVER}.`
+  }
+  // Physical XP too for quests; Hunter XP only for streak milestones.
+  if (entry.hunter !== questXp || entry.physical !== (meaning.physical ? questXp : 0)) {
+    return 'its totals do not match its parts.'
+  }
+  const dayTotal = (questPerDay.get(localDate) ?? 0) + questXp
+  if (dayTotal > HIGHEST_QUEST_XP_PER_DAY_EVER) {
+    return `the quest awards of ${localDate} add up to more than the daily limit.`
+  }
+  questPerDay.set(localDate, dayTotal)
+  // A clean object: unknown fields in the file are ignored.
+  return {
+    id,
+    loggedAt,
+    localDate,
+    source: 'quest',
+    questKey,
+    questXp,
+    setId: null,
+    exerciseId: null,
+    group: null,
+    setXp: 0,
+    exerciseXp: 0,
+    workoutXp: 0,
+    cardioXp: 0,
+    prXp: 0,
+    hunter: questXp,
+    physical: meaning.physical ? questXp : 0,
+  }
+}
+
+function isQuestId(value: string): value is QuestId {
+  return (DAILY_QUESTS as readonly string[]).includes(value)
+}
+
+// The quest days (version 6 and above): progress, paused flag, closing time.
+function validateQuestDays(value: unknown): QuestDay[] | string {
+  if (!Array.isArray(value)) {
+    return 'Quest days are missing from this backup.'
+  }
+  if (value.length > MAX_QUEST_DAYS) {
+    return 'This backup has too many quest days.'
+  }
+  const seenDates = new Set<string>()
+  const days: QuestDay[] = []
+  for (let index = 0; index < value.length; index++) {
+    const problem = (reason: string) =>
+      `Quest day ${index + 1} in this backup is not valid: ${reason}`
+    const entry: unknown = value[index]
+    if (!isRecord(entry)) {
+      return problem('it is not a quest day.')
+    }
+    const localDate = entry.localDate
+    if (!isRealLocalDate(localDate)) {
+      return problem('its date is not valid.')
+    }
+    if (seenDates.has(localDate)) {
+      return problem(`${localDate} is listed twice.`)
+    }
+    seenDates.add(localDate)
+    if (!isRecord(entry.progress)) {
+      return problem('its progress is not valid.')
+    }
+    const progress: DayProgress = {}
+    for (const [key, item] of Object.entries(entry.progress)) {
+      if (!isQuestId(key)) {
+        return problem('its progress names an unknown quest.')
+      }
+      if (
+        !isRecord(item) ||
+        !isCount(item.done) ||
+        !isCount(item.target) ||
+        item.done > MAX_PROGRESS_VALUE ||
+        item.target > MAX_PROGRESS_VALUE
+      ) {
+        return problem(`its ${key} progress is not valid.`)
+      }
+      progress[key] = { done: item.done, target: item.target }
+    }
+    if (typeof entry.paused !== 'boolean') {
+      return problem('its paused flag is not valid.')
+    }
+    const closedAt = entry.closedAt
+    if (closedAt !== null && (!isCount(closedAt) || closedAt === 0 || closedAt > MAX_TIME)) {
+      return problem('its closing time is not valid.')
+    }
+    days.push(cleanQuestDay({ localDate, progress, paused: entry.paused, closedAt }))
+  }
+  return days
 }
 
 // Checks a backup file's text. Never touches the database.
@@ -649,7 +816,8 @@ export function parseBackup(text: string): ParseResult {
   }
 
   // Version 5 and above must state XP awards explicitly (a list, may be empty).
-  const xpAwards = validateXpAwards(parsed.data.xpAwards)
+  // Quest payments exist from version 6 on.
+  const xpAwards = validateXpAwards(parsed.data.xpAwards, parsed.version >= 6)
   if (typeof xpAwards === 'string') {
     return { ok: false, error: xpAwards }
   }
@@ -669,6 +837,27 @@ export function parseBackup(text: string): ParseResult {
     )
   }
 
+  // Version 5 files have no quest days: leave the current ones untouched,
+  // even if the file happens to contain that field.
+  if (parsed.version === 5) {
+    return {
+      ok: true,
+      warnings,
+      backup: {
+        format: BACKUP_FORMAT,
+        version: parsed.version,
+        exportedAt: parsed.exportedAt,
+        data: { profile, health, body, plans, sets, xpAwards },
+      },
+    }
+  }
+
+  // Version 6 and above must state quest days explicitly (a list, may be empty).
+  const questDays = validateQuestDays(parsed.data.questDays)
+  if (typeof questDays === 'string') {
+    return { ok: false, error: questDays }
+  }
+
   return {
     ok: true,
     warnings,
@@ -676,7 +865,7 @@ export function parseBackup(text: string): ParseResult {
       format: BACKUP_FORMAT,
       version: parsed.version,
       exportedAt: parsed.exportedAt,
-      data: { profile, health, body, plans, sets, xpAwards },
+      data: { profile, health, body, plans, sets, xpAwards, questDays },
     },
   }
 }
@@ -687,7 +876,7 @@ export function parseBackup(text: string): ParseResult {
 export async function applyBackup(backup: BackupFile): Promise<void> {
   await db.transaction(
     'rw',
-    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards],
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays],
     async () => {
       await db.profile.clear()
       if (backup.data.profile) {
@@ -723,6 +912,13 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
       if (backup.data.xpAwards !== undefined) {
         await db.xpAwards.clear()
         await db.xpAwards.bulkPut(backup.data.xpAwards)
+      }
+      // Only touch quest days when the backup includes them (version 6 and above).
+      // Older files leave them as they are: quest payments are keyed in the award
+      // history, so a closed day is never paid twice.
+      if (backup.data.questDays !== undefined) {
+        await db.questDays.clear()
+        await db.questDays.bulkPut(backup.data.questDays)
       }
     },
   )

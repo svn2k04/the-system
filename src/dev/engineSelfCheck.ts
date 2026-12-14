@@ -51,11 +51,25 @@ import {
   strengthStat,
   sumCardioMinutes,
 } from '../engine/stats'
+import {
+  addDays,
+  cardioQuestXp,
+  closeDayAwards,
+  dayResult,
+  daysBetween,
+  foldStreak,
+  generateDailyQuests,
+  missedDayPaused,
+  newAwards,
+  workoutProgress,
+  workoutQuestXp,
+} from '../engine/quests'
+import type { DayResult, QuestAward, StreakState } from '../engine/quests'
 import { plausibilityForSet } from '../engine/strength'
 import { awardForNewSet } from '../engine/award'
 import type { EarlierSet } from '../engine/award'
 import { HIGHEST_DAILY_CAP_EVER, XP_RULES } from '../engine/xp'
-import { backupToText, parseBackup } from '../storage/backup'
+import { BACKUP_VERSION, backupToText, parseBackup } from '../storage/backup'
 import type { BackupFile } from '../storage/backup'
 import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
 import type { SetValues } from '../storage/logRules'
@@ -244,6 +258,7 @@ type RawBackup = {
     profile: Record<string, unknown>
     sets: Record<string, unknown>[]
     xpAwards?: Record<string, unknown>[]
+    questDays?: Record<string, unknown>[]
   }
 }
 function variant(change: (raw: RawBackup) => void): string {
@@ -846,7 +861,12 @@ export function runEngineSelfCheck(): CheckReport {
     'confirmation flag is not valid',
   )
   rejects('54. a truncated file', originalText.slice(0, Math.floor(originalText.length / 2)), 'File is not a valid backup')
-  rejects('54. version 6', variant((raw) => { raw.version = 6 }), 'newer version')
+  // Always one version above the current format (a file from a newer app).
+  rejects(
+    `54. version ${BACKUP_VERSION + 1}`,
+    variant((raw) => { raw.version = BACKUP_VERSION + 1 }),
+    'newer version',
+  )
   text(
     '55. HIGHEST_DAILY_CAP_EVER is at least the current daily cap',
     'yes',
@@ -1088,6 +1108,245 @@ export function runEngineSelfCheck(): CheckReport {
     stats72.map(statValueText).join(', '),
   )
   text('78. statsSummary', 'STR 16 · END 31 · DIS 20', statsSummary(stats72))
+
+  // 79+. Daily quests, streak and shields (batch 3a). Synthetic values only.
+  text(
+    '79. workoutQuestXp: 15/15, 12/15, 31/50, 1/2, 49/100, 7/9',
+    '50, 40, 31, 25, 0, 38',
+    [
+      [15, 15], [12, 15], [31, 50], [1, 2], [49, 100], [7, 9],
+    ].map(([done, target]) => workoutQuestXp({ done, target })).join(', '),
+  )
+  text(
+    '80. cardioQuestXp: 30, 45, 20, 15, 14 minutes',
+    '15, 15, 10, 7, 0',
+    [30, 45, 20, 15, 14].map(cardioQuestXp).join(', '),
+  )
+
+  const noDays = ['chest', 'biceps', 'triceps', 'shoulders', 'back', 'legs'].map((day) => ({
+    day,
+    exerciseIds: [] as string[],
+  }))
+  const withDays = (days: Record<string, string[]>) =>
+    noDays.map((d) => ({ day: d.day, exerciseIds: days[d.day] ?? [] }))
+  const progressText = (p: ReturnType<typeof workoutProgress>) =>
+    p === null ? 'null' : `${p.day} ${p.done}/${p.target}`
+  text(
+    '81. workoutProgress: chest [a,b], biceps [c], daily [f]; sets a 3, b 1, f 5',
+    'chest 7/9',
+    progressText(
+      workoutProgress({
+        muscleDays: withDays({ chest: ['a', 'b'], biceps: ['c'] }),
+        dailyStrengthIds: ['f'],
+        setsToday: { a: 3, b: 1, f: 5 },
+      }),
+    ),
+  )
+  text(
+    '81. workoutProgress: a tie keeps the first day in order',
+    'chest 3/3',
+    progressText(
+      workoutProgress({
+        muscleDays: withDays({ chest: ['a'], biceps: ['b'] }),
+        dailyStrengthIds: [],
+        setsToday: { a: 3, b: 3 },
+      }),
+    ),
+  )
+  text(
+    '81. workoutProgress: no muscle day has exercises',
+    'null',
+    progressText(workoutProgress({ muscleDays: noDays, dailyStrengthIds: ['f'], setsToday: { f: 3 } })),
+  )
+
+  text(
+    '82. generateDailyQuests: normal / restricted / recovery / not readable',
+    'workout,cardio / - / - / -',
+    [
+      { ready: true, state: 'normal' },
+      { ready: true, state: 'restricted' },
+      { ready: true, state: 'recovery' },
+      { ready: false, state: 'normal' },
+    ]
+      .map((health) => generateDailyQuests(health).join(',') || '-')
+      .join(' / '),
+  )
+
+  // Streak patterns: D done, N not done, P paused, on consecutive dates.
+  const streakOf = (pattern: string): StreakState =>
+    foldStreak(
+      [...pattern].map((c, i) => ({
+        date: addDays('2026-01-01', i),
+        result: (c === 'D' ? 'done' : c === 'P' ? 'paused' : 'notdone') as DayResult,
+      })),
+    )
+  const streakText = (s: StreakState) =>
+    `count ${s.count}, longest ${s.longest}, shields ${s.shields}, milestones ${
+      s.milestones.map((m) => `${m.key}+${m.xp}`).join(',') || 'none'
+    }`
+  const awardsText = (awards: readonly QuestAward[]) =>
+    awards.map((a) => `${a.key}=${a.xp}`).join(', ') || '-'
+
+  text('83. streak 7 x done', 'count 7, longest 7, shields 1, milestones streak:7+50', streakText(streakOf('DDDDDDD')))
+  const s84 = streakOf('DDDDDDDNNN')
+  text(
+    '84. streak 7 x done, then 3 x not done',
+    'rest,shield,reset | count 0, longest 7, shields 0, milestones streak:7+50',
+    `${s84.outcomes.slice(-3).join(',')} | ${streakText(s84)}`,
+  )
+  const s85 = streakOf('DPPD')
+  text('85. done, paused, paused, done', 'kept,protected,protected,kept | count 2', `${s85.outcomes.join(',')} | count ${s85.count}`)
+  const s86 = streakOf('NDDDDDDN')
+  text(
+    '86. rest window: not done, 6 x done, not done',
+    'rest,kept,kept,kept,kept,kept,kept,rest | count 6',
+    `${s86.outcomes.join(',')} | count ${s86.count}`,
+  )
+  text(
+    '87. milestone once ever: 7 x done, 3 x not done, 7 x done',
+    'count 7, longest 7, shields 1, milestones streak:7+50',
+    streakText(streakOf('DDDDDDDNNNDDDDDDD')),
+  )
+  text(
+    '88. streak 30 x done: shields capped at 2',
+    'count 30, longest 30, shields 2, milestones streak:7+50,streak:30+100',
+    streakText(streakOf('D'.repeat(30))),
+  )
+  const s89 = streakOf('DNN')
+  text(
+    '89. done, not done, not done',
+    'kept,rest,reset | count 0, longest 1, shields 0, milestones none',
+    `${s89.outcomes.join(',')} | ${streakText(s89)}`,
+  )
+
+  text(
+    '90. daysBetween: year change, leap day, empty',
+    '2026-12-30,2026-12-31,2027-01-01 / 2028-02-28,2028-02-29,2028-03-01 / -',
+    [
+      daysBetween('2026-12-30', '2027-01-02'),
+      daysBetween('2028-02-28', '2028-03-02'),
+      daysBetween('2026-12-14', '2026-12-14'),
+    ]
+      .map((days) => days.join(',') || '-')
+      .join(' / '),
+  )
+
+  text(
+    '91. missedDayPaused 2026-12-14: normal never changed / changed 12-15 / changed 12-10 / restricted / not readable',
+    'false / true / false / true / unknown',
+    [
+      { ready: true, state: 'normal', changedAt: null },
+      { ready: true, state: 'normal', changedAt: new Date(2026, 11, 15).getTime() },
+      { ready: true, state: 'normal', changedAt: new Date(2026, 11, 10, 12).getTime() },
+      { ready: true, state: 'restricted', changedAt: new Date(2026, 11, 10).getTime() },
+      { ready: false, state: 'normal', changedAt: null },
+    ]
+      .map((health) => String(missedDayPaused('2026-12-14', health)))
+      .join(' / '),
+  )
+
+  text(
+    '92. closeDayAwards: workout 12/15 + cardio 20 min; workout 3/10 + cardio 0',
+    'quest:workout:2026-12-14=40, quest:cardio:2026-12-14=10 / -',
+    [
+      closeDayAwards('2026-12-14', { workout: { done: 12, target: 15 }, cardio: { done: 20, target: 30 } }),
+      closeDayAwards('2026-12-14', { workout: { done: 3, target: 10 }, cardio: { done: 0, target: 30 } }),
+    ]
+      .map(awardsText)
+      .join(' / '),
+  )
+
+  const candidates93: QuestAward[] = [
+    { key: 'quest:workout:2026-12-14', localDate: '2026-12-14', xp: 50, physical: true },
+    { key: 'quest:cardio:2026-12-14', localDate: '2026-12-14', xp: 15, physical: true },
+  ]
+  text(
+    '93. newAwards: workout already paid; then both paid',
+    'quest:cardio:2026-12-14=15 / -',
+    [
+      newAwards(candidates93, new Set(['quest:workout:2026-12-14'])),
+      newAwards(candidates93, new Set(['quest:workout:2026-12-14', 'quest:cardio:2026-12-14'])),
+    ]
+      .map(awardsText)
+      .join(' / '),
+  )
+
+  // 94. Backup version 6: quest payments and quest days (synthetic text only).
+  const questRow = (id: number, questKey: string, questXp: number, physical: number) => ({
+    id, loggedAt: T0 + 120_000, localDate: '2023-11-14', source: 'quest', questKey, questXp,
+    setId: null, exerciseId: null, group: null,
+    setXp: 0, exerciseXp: 0, workoutXp: 0, cardioXp: 0, prXp: 0, hunter: questXp, physical,
+  })
+  const questDayRow = {
+    localDate: '2023-11-14',
+    progress: { workout: { done: 3, target: 3 }, cardio: { done: 0, target: 30 } },
+    paused: false,
+    closedAt: T0 + 86_400_000,
+  }
+  // The v5 synthetic data as a v6 file, with one quest day.
+  const v6 = (hunterXp: number, physicalXp: number, rows: Record<string, unknown>[]) =>
+    variant((raw) => {
+      raw.version = 6
+      raw.data.profile.hunterXp = hunterXp
+      raw.data.profile.physicalXp = physicalXp
+      raw.data.xpAwards = [...(raw.data.xpAwards ?? []), ...rows]
+      raw.data.questDays = [questDayRow]
+    })
+  accepts(
+    '94. v6 file with a quest payment and a quest day',
+    v6(90, 90, [questRow(3, 'quest:workout:2023-11-14', 50, 50)]),
+    'ok, 3 awards, 1 quest day, 0 warnings',
+    (b, w) => `ok, ${b.data.xpAwards?.length} awards, ${b.data.questDays?.length} quest day, ${w.length} warnings`,
+  )
+  rejects(
+    '94. v6 file: the same quest key twice',
+    v6(140, 140, [
+      questRow(3, 'quest:workout:2023-11-14', 50, 50),
+      questRow(4, 'quest:workout:2023-11-14', 50, 50),
+    ]),
+    'used twice',
+  )
+  rejects(
+    '94. v5 file containing a quest payment',
+    variant((raw) => {
+      raw.data.xpAwards = [...(raw.data.xpAwards ?? []), questRow(3, 'quest:workout:2023-11-14', 50, 50)]
+    }),
+    'source is not known',
+  )
+  rejects(
+    '94. v6 file: quest XP of one day 450 + 51 = 501',
+    v6(541, 541, [
+      questRow(3, 'quest:workout:2023-11-14', 450, 450),
+      questRow(4, 'quest:cardio:2023-11-14', 51, 51),
+    ]),
+    'daily limit',
+  )
+  accepts(
+    '94. v6 file: streak milestone, Hunter XP only',
+    v6(90, 40, [questRow(3, 'streak:7', 50, 0)]),
+    'ok, 0 warnings',
+    (_b, w) => `ok, ${w.length} warnings`,
+  )
+  rejects(
+    '94. v6 file: streak milestone with Physical XP 30',
+    v6(90, 70, [questRow(3, 'streak:7', 50, 30)]),
+    'totals do not match',
+  )
+
+  text(
+    '95. DONE from 80 %: 12/15, 11/15, 15/15, paused 14/15, paused 3/15, 0/15',
+    'done, notdone, done, done, paused, notdone',
+    [
+      { done: 12, paused: false },
+      { done: 11, paused: false },
+      { done: 15, paused: false },
+      { done: 14, paused: true },
+      { done: 3, paused: true },
+      { done: 0, paused: false },
+    ]
+      .map(({ done, paused }) => dayResult({ progress: { workout: { done, target: 15 } }, paused }))
+      .join(', '),
+  )
 
   const passed = results.filter((r) => r.pass).length
   return { results, passed, total: results.length }

@@ -3,8 +3,10 @@ import type { EntityTable } from 'dexie'
 // The XP ledger row type lives with the XP rules (pure engine, no Dexie).
 // Type-only import: the engine never imports the database.
 import type { XpAward } from '../engine/xp'
+// The quest day row type lives with the quest rules (pure engine, no Dexie).
+import type { QuestDay } from '../engine/quests'
 
-export type { XpAward }
+export type { XpAward, QuestDay }
 
 // Raw facts only. Level and rank are calculated from XP, never stored.
 export interface Profile {
@@ -68,6 +70,7 @@ export const db = new Dexie('the-system') as Dexie & {
   plans: EntityTable<PlanRecord, 'day'>
   sets: EntityTable<SetRecord, 'id'>
   xpAwards: EntityTable<XpAward, 'id'>
+  questDays: EntityTable<QuestDay, 'localDate'>
 }
 
 // Never edit an existing version. Add a new version with the full table list.
@@ -121,4 +124,21 @@ db.version(6).stores({
   plans: 'day',
   sets: '++id, localDate, [exerciseId+loggedAt]',
   xpAwards: '++id, localDate',
+})
+
+// Version 7 (batch 3a, daily quests): existing data is kept.
+// xpAwards gains a UNIQUE index on questKey: one payment per quest key, ever,
+// enforced by the database. Training rows have no questKey, so IndexedDB leaves
+// them out of that index (nothing to convert, nothing can clash).
+// questDays: one row per local date (the quests' progress and the paused flag;
+// the streak is calculated from these rows, never stored).
+// No upgrade function: the new table starts empty.
+db.version(7).stores({
+  profile: 'id',
+  health: 'id',
+  body: 'id',
+  plans: 'day',
+  sets: '++id, localDate, [exerciseId+loggedAt]',
+  xpAwards: '++id, localDate, &questKey',
+  questDays: 'localDate',
 })

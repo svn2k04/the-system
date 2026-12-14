@@ -1,0 +1,271 @@
+/* QUESTS tab. Theme variables only. No transform, filter or will-change.
+   Selectors start with .panel where they style a <p>, so they win over
+   ".panel p" without !important. */
+
+.quest-panel + .quest-streak,
+.quest-streak + .quest-rules {
+  margin-top: 16px;
+}
+
+.quest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.quest-date {
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+/* Segmented control: three equal buttons, 44px tall. */
+.quest-segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0 14px;
+  border: 1px solid var(--border);
+}
+
+.quest-segment {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 4px;
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.quest-segment:first-child {
+  border-left: 0;
+}
+
+.quest-segment-on {
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+}
+
+.quest-segment:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* One quest card. */
+.quest-card {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+}
+
+.quest-card-done {
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.quest-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.quest-card-title {
+  margin: 0;
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: var(--text-main);
+}
+
+.quest-card-xp {
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.quest-badge {
+  padding: 3px 6px;
+  border: 1px solid var(--text-dim);
+  font-family: var(--font-title);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.panel .quest-card-detail {
+  margin-top: 6px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.panel .quest-card-line {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.quest-card-done .quest-card-line {
+  color: var(--accent);
+}
+
+/* Progress bar: the width is set inline (never transform). */
+.quest-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.quest-bar {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  background: rgba(var(--accent-rgb), 0.1);
+  border: 1px solid rgba(var(--trim-rgb), var(--trim-line-alpha));
+  overflow: hidden;
+}
+
+.quest-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  transition: width var(--anim-view) var(--anim-ease);
+}
+
+.quest-bar-value {
+  min-width: 3.5em;
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  text-align: right;
+}
+
+.panel .quest-calm,
+.panel .quest-note,
+.panel .quest-empty {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.panel .quest-calm {
+  padding: 12px 14px;
+  border: 1px dashed var(--border);
+  color: var(--text-main);
+}
+
+.panel .quest-note {
+  margin-bottom: 10px;
+  color: var(--text-main);
+}
+
+.panel .quest-error {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.quest-payouts,
+.quest-skipped {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+}
+
+/* Streak panel. */
+.panel .quest-streak-count {
+  margin: 4px 0 8px;
+  color: var(--text-main);
+}
+
+.quest-streak-number {
+  font-family: var(--font-title);
+  font-weight: 700;
+  font-size: 28px;
+  letter-spacing: 0.05em;
+  color: var(--text-main);
+  text-shadow: 0 0 10px var(--accent-glow);
+}
+
+.panel .quest-streak-line {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.quest-shields {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* CSS-only hexagon. Filled = a shield held, outlined = an empty slot. */
+.quest-shield {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 18px;
+  background: var(--accent);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.quest-shield::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  background: var(--bg-panel);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.quest-shield-on::after {
+  content: none;
+}
+
+.quest-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quest-segment,
+  .quest-bar-fill {
+    transition: none;
+  }
+}

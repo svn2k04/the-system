@@ -49,13 +49,25 @@ export const XP_RULES = {
 // ever used. NEVER lower it, or older genuine backups would be rejected.
 export const HIGHEST_DAILY_CAP_EVER = 300
 
-// ---- Stored award (the ledger row). NOTHING IS STORED YET: a later step adds
-// the database table. One row per logged set; never deleted with the set. ----
+// ---- Stored award (the ledger row, database table xpAwards). Append-only:
+// one row per logged set (never deleted with the set), plus one row per quest
+// payment (engine/quests.ts). ----
+//   'training': a logged set. The five parts below; hunter = physical = their sum.
+//               questKey and questXp are ABSENT (not null), so the unique
+//               questKey index skips these rows.
+//   'quest':    a quest or streak-milestone bonus. All five parts 0; questKey =
+//               its idempotency key (one payment per key, ever); hunter =
+//               questXp; physical = questXp, or 0 for streak milestones.
+//               localDate = the quest's OWN day (a partial paid when the day
+//               closes keeps that day's date).
+// xpForSet reads 'training' rows only, so quest XP never touches the training cap.
 export interface XpAward {
   id: number
   loggedAt: number // epoch milliseconds
   localDate: string // 'YYYY-MM-DD', the device's local date
-  source: 'training' // later batches add quest and habit sources
+  source: 'training' | 'quest'
+  questKey?: string // quest rows only
+  questXp?: number // quest rows only
   setId: number | null // the set that earned it (that set may be deleted later)
   exerciseId: string | null
   group: MuscleGroup | null
