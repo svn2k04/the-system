@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { db } from '../storage/db'
 import type { BodyRecord } from '../storage/db'
+import { toLocalDate } from '../storage/logRules'
 
 type Status = 'loading' | 'ready' | 'error'
 
@@ -56,14 +57,26 @@ export const useBodyStore = create<BodyStoreState>((set) => ({
       return false
     }
 
-    const record: BodyRecord = {
-      id: BODY_ID,
-      heightCm: height,
-      weightKg: weight,
-      updatedAt: Date.now(),
-    }
     try {
-      await db.body.put(record)
+      // One transaction: the body record and today's weigh-in are saved together, or not at all.
+      // This store writes the day log row directly (no import of dayLogStore, which imports this
+      // store); the BODY panel reloads the day log store after saving.
+      const record = await db.transaction('rw', db.body, db.dayLogs, async () => {
+        const now = Date.now()
+        const current = await db.body.get(BODY_ID)
+        // MERGE: sex, target ranges and the goal start are kept. Changing the height never
+        // restarts the goal and never removes a weigh-in.
+        const next: BodyRecord = { ...current, id: BODY_ID, heightCm: height, weightKg: weight, updatedAt: now }
+        await db.body.put(next)
+        // A changed weight (or the first one) also becomes today's weigh-in. Other fields of
+        // today's row are kept. A height-only change adds no weigh-in.
+        if (current === undefined || current.weightKg !== weight) {
+          const localDate = toLocalDate(now)
+          const today = await db.dayLogs.get(localDate)
+          await db.dayLogs.put({ ...today, localDate, weightKg: weight, updatedAt: now })
+        }
+        return next
+      })
       set({ status: 'ready', body: record, errorMessage: null })
       return true
     } catch (error) {

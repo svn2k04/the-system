@@ -96,3 +96,165 @@
   font-size: 14px;
   color: #5be3a1 !important;
 }
+
+/* ---- Batch 4a: weight history, body fat, target range ----
+   Theme variables only. No animation, no transition, no transform, no
+   filter. Every row is full width and may wrap: no sideways scroll at 320px. */
+
+/* Only the three inner sections (h3), never the outer BODY section. */
+.body-panel .collapsible-h3 {
+  margin-top: 16px;
+}
+
+.body-save:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.body-label-gap {
+  margin-top: 18px;
+}
+
+.body-result {
+  margin: 12px 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.body-panel .body-note {
+  overflow-wrap: anywhere;
+}
+
+/* Weigh-in list: date, weight and DELETE on ONE row; the confirm line (when
+   armed) runs full width underneath. Both columns may wrap at 320px. */
+.body-list {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.body-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--border);
+}
+
+.body-list-confirm {
+  grid-column: 1 / -1;
+}
+
+.body-list-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.body-delete {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 132px; /* "TAP AGAIN TO DELETE" wraps to two lines instead of widening the row */
+  padding: 4px 10px;
+  white-space: normal;
+  line-height: 1.3;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-family: var(--font-title);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+}
+
+.body-delete:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.body-delete-armed {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-deep);
+}
+
+.body-list-confirm {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+/* SHOW 10 / SHOW 5 under the list. */
+.body-more {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+
+/* SEX chips: wrap onto a second row on narrow screens. */
+.body-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.body-chip {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  cursor: pointer;
+}
+
+.body-chip-on {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent);
+}
+
+.body-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* The steppers stay one per row: two side by side would not fit at 320px. */
+.body-pair {
+  min-width: 0;
+}
+
+/* Goal progress bar: the width is set inline (0 to 100 %), no animation. */
+.body-goal {
+  margin-top: 16px;
+}
+
+.body-bar {
+  height: 10px;
+  border: 1px solid var(--border);
+  background: rgba(var(--accent-rgb), 0.06);
+}
+
+.body-bar-fill {
+  height: 100%;
+  background: var(--accent);
+}

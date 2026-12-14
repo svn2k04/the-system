@@ -97,7 +97,9 @@
   transition: transform var(--anim-collapse) ease; /* in step with the height */
 }
 
-.collapsible-open .collapsible-chevron {
+/* Only the section's OWN chevron (inside its heading), never the chevron of a
+   section nested inside it (MORE → BODY nests three). */
+.collapsible-open > .collapsible-heading .collapsible-chevron {
   transform: rotate(-135deg);
 }
 

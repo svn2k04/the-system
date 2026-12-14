@@ -33,7 +33,32 @@ export interface HealthRecord {
 export interface BodyRecord {
   id: number
   heightCm: number
-  weightKg: number
+  weightKg: number // the CURRENT weight (used by LOG and strength)
+  updatedAt: number
+  // Batch 4a. Not indexed: adding them needs no new database version.
+  sex?: 'male' | 'female' // only for the body fat formula; can be cleared
+  goalMinKg?: number // the user's target weight range (30 to 300, min < max)
+  goalMaxKg?: number
+  bodyFatMinPct?: number // the user's target body fat range (3 to 40, min < max)
+  bodyFatMaxPct?: number
+  goalStartKg?: number // the 7-day average (or latest weigh-in) when the range was set
+  goalSetDate?: string // 'YYYY-MM-DD' when the range was set
+}
+
+// One row per local date (batch 4). Every field is optional: only what the
+// user logged that day. Entered by the user in the app; never hardcoded.
+export interface DayLog {
+  localDate: string // 'YYYY-MM-DD'
+  weightKg?: number // weigh-in, 30 to 300 kg
+  neckCm?: number // body fat measurements, cm
+  waistCm?: number
+  hipsCm?: number
+  sleepMinutes?: number // the night that ENDS on this date, 0 to 960
+  sleepQuality?: number // 1 to 5
+  mood?: number // 1 to 5
+  moodNote?: string // at most 140 characters
+  waterMl?: number // 0 to 10000
+  meditationMinutes?: number // 0 to 600
   updatedAt: number
 }
 
@@ -77,6 +102,7 @@ export const db = new Dexie('the-system') as Dexie & {
   sets: EntityTable<SetRecord, 'id'>
   xpAwards: EntityTable<XpAward, 'id'>
   questDays: EntityTable<QuestDay, 'localDate'>
+  dayLogs: EntityTable<DayLog, 'localDate'>
 }
 
 // Never edit an existing version. Add a new version with the full table list.
@@ -148,3 +174,51 @@ db.version(7).stores({
   xpAwards: '++id, localDate, &questKey',
   questDays: 'localDate',
 })
+
+// The device's local date of a time, 'YYYY-MM-DD' (same as logRules'
+// toLocalDate; repeated here so the database file imports no store code).
+function localDateOf(time: number): string {
+  const date = new Date(time)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+// Version 8 (batch 4a, body log): the seven version 7 tables unchanged, plus
+// dayLogs (one row per local date). Existing data is kept.
+// Upgrade: the current body weight (always entered by the user: the body
+// record is only written by SAVE in BODY or by a backup import) becomes the
+// first weigh-in, dated the local date of its last update. No valid weight:
+// nothing is seeded. Nothing existing is changed or deleted.
+db.version(8)
+  .stores({
+    profile: 'id',
+    health: 'id',
+    body: 'id',
+    plans: 'day',
+    sets: '++id, localDate, [exerciseId+loggedAt]',
+    xpAwards: '++id, localDate, &questKey',
+    questDays: 'localDate',
+    dayLogs: 'localDate',
+  })
+  .upgrade(async (tx) => {
+    const body: unknown = await tx.table('body').get(1)
+    if (typeof body !== 'object' || body === null) {
+      return
+    }
+    const { weightKg, updatedAt } = body as { weightKg?: unknown; updatedAt?: unknown }
+    // Same limits as bodyStore (30 to 300 kg); a real time is needed for the date.
+    if (
+      typeof weightKg !== 'number' ||
+      !Number.isFinite(weightKg) ||
+      weightKg < 30 ||
+      weightKg > 300 ||
+      typeof updatedAt !== 'number' ||
+      !Number.isFinite(updatedAt) ||
+      updatedAt <= 0
+    ) {
+      return
+    }
+    const seed: DayLog = { localDate: localDateOf(updatedAt), weightKg, updatedAt }
+    await tx.table('dayLogs').put(seed)
+  })

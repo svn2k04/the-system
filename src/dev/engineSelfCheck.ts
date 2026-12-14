@@ -99,6 +99,16 @@ import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
 import type { SetValues } from '../storage/logRules'
 import type { Equipment, ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
 import { EXERCISES_BY_ID } from '../data'
+import {
+  average7,
+  bodyFatStatus,
+  chartPoints,
+  goalProgress,
+  navyBodyFat,
+  referenceKg,
+  safeFloorKg,
+} from '../engine/body'
+import type { GoalResult, WeighIn } from '../engine/body'
 import { kgText, lastTime } from '../engine/lastTime'
 import type { HistorySet } from '../engine/lastTime'
 
@@ -1866,6 +1876,186 @@ export function runEngineSelfCheck(): CheckReport {
       { 'barbell-bench-press': 2, 'dumbbell-row': 0, 'cable-crunch': 1, 'unknown-id': 1 },
       (id) => EXERCISES_BY_ID.get(id)?.group,
     ).join(',') || '-',
+  )
+
+  // 129-141. BODY (batch 4a). Synthetic values only (180 cm, range 70 to 85 kg).
+  text(
+    '129. navyBodyFat male 180 cm, waist 85, neck 38',
+    '16.1',
+    String(navyBodyFat({ sex: 'male', heightCm: 180, neckCm: 38, waistCm: 85 })),
+  )
+  text(
+    '130. navyBodyFat female 165 cm, waist 75, hips 100, neck 33',
+    '29.4',
+    String(navyBodyFat({ sex: 'female', heightCm: 165, neckCm: 33, waistCm: 75, hipsCm: 100 })),
+  )
+  text(
+    '131. navyBodyFat male 175 cm, waist 100, neck 40',
+    '26',
+    String(navyBodyFat({ sex: 'male', heightCm: 175, neckCm: 40, waistCm: 100 })),
+  )
+  text(
+    '132. navyBodyFat: waist = neck / female without hips',
+    'null / null',
+    [
+      navyBodyFat({ sex: 'male', heightCm: 180, neckCm: 38, waistCm: 38 }),
+      navyBodyFat({ sex: 'female', heightCm: 165, neckCm: 33, waistCm: 75 }),
+    ]
+      .map(String)
+      .join(' / '),
+  )
+  text(
+    '133. safe floor (BMI 18.5) and reference line (BMI 24.9) at 180 cm',
+    '60.0 / 80.6',
+    `${safeFloorKg(180).toFixed(1)} / ${referenceKg(180).toFixed(1)}`,
+  )
+  const avgEntries = [
+    { localDate: '2026-11-02', weightKg: 80 },
+    { localDate: '2026-11-05', weightKg: 81 },
+    { localDate: '2026-11-10', weightKg: 85 },
+  ]
+  text(
+    '134. average7 on 11-08, 11-10, 11-18',
+    '80.5 / 83 / null',
+    [average7(avgEntries, '2026-11-08'), average7(avgEntries, '2026-11-10'), average7(avgEntries, '2026-11-18')]
+      .map(String)
+      .join(' / '),
+  )
+  const goalText = (r: GoalResult) =>
+    `${r.percent} ${r.state}${r.needsWeighIn ? ' needs weigh-in' : ''} min ${r.effectiveMinKg.toFixed(1)}`
+  const goal = (startKg: number, weighIns: WeighIn[], today: string, goalMinKg = 70) =>
+    goalText(
+      goalProgress({ heightCm: 180, goalMinKg, goalMaxKg: 85, startKg, goalSetDate: '2026-11-02', entries: weighIns, today }),
+    )
+  text(
+    '135. goal: average 80 inside 70-85',
+    '100 in min 70.0',
+    goal(90, [{ localDate: '2026-11-30', weightKg: 80 }], '2026-11-30'),
+  )
+  text(
+    '136. goal: below the range, start 64, average 67 after 4 weeks (cap 2 kg)',
+    '33 below min 70.0',
+    goal(64, [{ localDate: '2026-11-30', weightKg: 67 }], '2026-11-30'),
+  )
+  text(
+    '137. goal: above the range, start 92, average 89 after 10 weeks',
+    '42 above min 70.0',
+    goal(92, [{ localDate: '2027-01-11', weightKg: 89 }], '2027-01-11'),
+  )
+  text(
+    '138. goal: range 55-85, start 57, average 58 (below the safe floor 60.0)',
+    '0 floor min 60.0',
+    goal(57, [{ localDate: '2026-12-14', weightKg: 58 }], '2026-12-14', 55),
+  )
+  text(
+    '139. goal: no weigh-in this week (last 67 on 11-30, today 12-12)',
+    '33 below needs weigh-in min 70.0',
+    goal(64, [{ localDate: '2026-11-30', weightKg: 67 }], '2026-12-12'),
+  )
+  const fatText = (estimate: number, min: number, max: number) => {
+    const r = bodyFatStatus(estimate, min, max)
+    return `${r.status}${r.belowHardFloor ? ' floor' : ''}`
+  }
+  text(
+    '140. bodyFatStatus: 16.1 vs 10-15 / 29.4 vs 25-32 / 5.5 vs 8-15 / 9 vs 8-15',
+    'above / in / below floor / in',
+    [fatText(16.1, 10, 15), fatText(29.4, 25, 32), fatText(5.5, 8, 15), fatText(9, 8, 15)].join(' / '),
+  )
+  text(
+    '141. chartPoints: three points / one point / equal values (200 x 100)',
+    '0,50 50,100 200,0 / 100,50 / 0,50 200,50',
+    [
+      chartPoints(
+        [
+          { localDate: '2026-11-02', weightKg: 80 },
+          { localDate: '2026-11-03', weightKg: 79 },
+          { localDate: '2026-11-06', weightKg: 81 },
+        ],
+        200,
+        100,
+      ),
+      chartPoints([{ localDate: '2026-11-02', weightKg: 80 }], 200, 100),
+      chartPoints(
+        [
+          { localDate: '2026-11-02', weightKg: 80 },
+          { localDate: '2026-11-04', weightKg: 80 },
+        ],
+        200,
+        100,
+      ),
+    ].join(' / '),
+  )
+
+  // 142. A target range entirely below the safe floor (180 cm: floor 60.0 kg).
+  text(
+    '142. goal: range 50-55 at 180 cm, start 70, weigh-in 70',
+    '0 floor min 60.0',
+    goalText(
+      goalProgress({
+        heightCm: 180,
+        goalMinKg: 50,
+        goalMaxKg: 55,
+        startKg: 70,
+        goalSetDate: '2026-11-02',
+        entries: [{ localDate: '2026-11-30', weightKg: 70 }],
+        today: '2026-11-30',
+      }),
+    ),
+  )
+
+  // 143. Backup version 8: day logs and body goal fields (synthetic text only).
+  const DAY_LOG_143 = {
+    localDate: '2023-11-14', weightKg: 80, neckCm: 38, waistCm: 85, sleepMinutes: 450, sleepQuality: 4,
+    mood: 3, moodNote: 'calm', waterMl: 2000, meditationMinutes: 10, updatedAt: T0,
+  }
+  const BODY_GOALS_143 = {
+    sex: 'male', goalMinKg: 70, goalMaxKg: 85, bodyFatMinPct: 12, bodyFatMaxPct: 18,
+    goalStartKg: 80, goalSetDate: '2023-11-13',
+  }
+  // The case-108 v7 file with day logs and body goal fields, at any version.
+  const withDayLogs = (version: number, logChange: Record<string, unknown> = {}, bodyChange: Record<string, unknown> = {}) =>
+    v7(40, [], (raw) => {
+      raw.version = version
+      const data = raw.data as unknown as { body: Record<string, unknown>; dayLogs: Record<string, unknown>[] }
+      Object.assign(data.body, BODY_GOALS_143, bodyChange)
+      data.dayLogs = [{ ...DAY_LOG_143, ...logChange }]
+    })
+  const dayLogState = (b: BackupFile) =>
+    b.data.dayLogs === undefined ? 'day logs untouched' : `${b.data.dayLogs.length} day log`
+  const goalState = (b: BackupFile) =>
+    b.data.body?.goalMinKg === undefined
+      ? 'goal none'
+      : `goal ${b.data.body.goalMinKg}-${b.data.body.goalMaxKg}, fat ${b.data.body.bodyFatMinPct}-${
+          b.data.body.bodyFatMaxPct
+        }, start ${b.data.body.goalStartKg} ${b.data.body.goalSetDate}, sex ${b.data.body.sex}`
+  accepts(
+    '143a. v8 file with a day log and body goal fields',
+    withDayLogs(8),
+    'ok, 1 day log, mood 3, goal 70-85, fat 12-18, start 80 2023-11-13, sex male, 0 warnings',
+    (b, w) => `ok, ${dayLogState(b)}, mood ${b.data.dayLogs?.[0]?.mood}, ${goalState(b)}, ${w.length} warnings`,
+  )
+  rejects('143b. v8 file: mood 6', withDayLogs(8, { mood: 6 }), 'mood is not valid')
+  rejects('143c. v8 file: sleepMinutes 1500', withDayLogs(8, { sleepMinutes: 1500 }), 'sleep is not valid')
+  rejects('143d. v8 file: waterMl 300 (not a multiple of 250)', withDayLogs(8, { waterMl: 300 }), 'water is not valid')
+  accepts(
+    '143e. v7 file that also contains day logs and goal fields (both ignored)',
+    withDayLogs(7),
+    'ok, day logs untouched, goal none, 0 warnings',
+    (b, w) => `ok, ${dayLogState(b)}, ${goalState(b)}, ${w.length} warnings`,
+  )
+  accepts(
+    '143f. the case-94 v6 file still imports',
+    v6(90, 90, [questRow(3, 'quest:workout:2023-11-14', 50, 50)]),
+    'ok, 3 awards, 1 quest day, day logs untouched, 0 warnings',
+    (b, w) =>
+      `ok, ${b.data.xpAwards?.length} awards, ${b.data.questDays?.length} quest day, ${dayLogState(b)}, ${
+        w.length
+      } warnings`,
+  )
+  rejects(
+    '143g. v8 file: target weight range 85-85 (min not below max)',
+    withDayLogs(8, {}, { goalMinKg: 85, goalMaxKg: 85 }),
+    'Target weight range',
   )
 
   const passed = results.filter((r) => r.pass).length

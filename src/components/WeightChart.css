@@ -1,0 +1,55 @@
+/* Weight history chart (src/components/WeightChart.tsx).
+   Theme variables only. No animation, no transform, no filter. Nothing here
+   touches .tab-bar or its ancestors. */
+
+.weight-chart {
+  min-width: 0;
+}
+
+.weight-chart-svg {
+  display: block;
+  width: 100%;
+  height: 140px;
+  border: 1px solid var(--border);
+  background: rgba(var(--accent-rgb), 0.04);
+}
+
+/* Line widths are SCREEN pixels at any SVG size. */
+.weight-chart-line,
+.weight-chart-dot {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.weight-chart-line {
+  stroke: var(--accent);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* Each dot is a zero-length stroke: round caps make it a circle. */
+.weight-chart-dot {
+  stroke: var(--accent);
+  stroke-width: 5px;
+  stroke-linecap: round;
+}
+
+.weight-chart-range,
+.weight-chart-dates,
+.weight-chart-empty {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.weight-chart-range {
+  color: var(--text-main);
+}
+
+.weight-chart-empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+}

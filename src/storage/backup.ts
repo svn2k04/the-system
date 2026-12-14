@@ -1,6 +1,7 @@
 import { db } from './db'
 import type {
   BodyRecord,
+  DayLog,
   HealthRecord,
   HealthState,
   PlanRecord,
@@ -42,7 +43,9 @@ export const BACKUP_FORMAT = 'the-system-backup'
 // Version 6 (batch 3a): quest days, and quest payments in the XP award history.
 // Version 7 (batch 3b-1): the week schedule (in the profile), target sets per
 // plan exercise, walk and weekly quest payments, and schedule facts on quest days.
-export const BACKUP_VERSION = 7
+// Version 8 (batch 4a): day logs (weight, body measurements, sleep, mood,
+// water, meditation) and the body goal fields (sex, target ranges, goal start).
+export const BACKUP_VERSION = 8
 
 // Largest backup file accepted, in characters. Shared with the import screen.
 // About 200 characters per logged set plus about 225 per XP award, so
@@ -58,6 +61,18 @@ const MAX_SETS = 500_000
 const MAX_SET_ID = 1_000_000_000
 const MAX_EXERCISE_ID_LENGTH = 100
 const MAX_TIME = 8.64e15 // the largest date JavaScript can represent
+
+// Day log and body goal limits (version 8). PROVISIONAL.
+const MIN_BODY_FAT_PCT = 3
+const MAX_BODY_FAT_PCT = 40
+const MIN_GIRTH_CM = 20
+const MAX_GIRTH_CM = 200
+const MAX_SLEEP_MINUTES = 960 // 16 hours
+const SLEEP_STEP_MINUTES = 15
+const MAX_MOOD_NOTE = 140
+const MAX_WATER_ML = 10_000
+const WATER_STEP_ML = 250
+const MAX_MEDITATION_MINUTES = 600
 const KINDS: ExerciseKind[] = ['weighted', 'bodyweight', 'timed', 'cardio']
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const MAX_AWARDS = 500_000
@@ -87,6 +102,9 @@ export interface BackupFile {
     // undefined = not part of this backup (versions 1 to 5), so current quest days are kept.
     // [] = the backup had none, so importing clears them.
     questDays?: QuestDay[]
+    // undefined = not part of this backup (versions 1 to 7), so current day logs are kept.
+    // [] = the backup had none, so importing clears them.
+    dayLogs?: DayLog[]
   }
 }
 
@@ -101,7 +119,7 @@ export async function buildBackup(): Promise<BackupFile> {
   // from the same moment (a set logged mid-export cannot make them disagree).
   return db.transaction(
     'r',
-    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays],
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays, db.dayLogs],
     async () => {
       const profile = await db.profile.get(PROFILE_ID)
       const health = await db.health.get(HEALTH_ID)
@@ -110,6 +128,7 @@ export async function buildBackup(): Promise<BackupFile> {
       const sets = (await db.sets.toArray()).map(cleanSet)
       const xpAwards = (await db.xpAwards.toArray()).map(cleanAward)
       const questDays = (await db.questDays.toArray()).map(cleanQuestDay)
+      const dayLogs = (await db.dayLogs.toArray()).map(cleanDayLog)
       return {
         format: BACKUP_FORMAT,
         version: BACKUP_VERSION,
@@ -123,10 +142,36 @@ export async function buildBackup(): Promise<BackupFile> {
           sets,
           xpAwards,
           questDays,
+          dayLogs,
         },
       }
     },
   )
+}
+
+// The day log fields in a fixed order (only the ones the row has).
+const DAY_LOG_FIELDS = [
+  'weightKg',
+  'neckCm',
+  'waistCm',
+  'hipsCm',
+  'sleepMinutes',
+  'sleepQuality',
+  'mood',
+  'moodNote',
+  'waterMl',
+  'meditationMinutes',
+] as const
+
+// A day log with exactly the known fields, in a fixed order.
+function cleanDayLog(log: DayLog): DayLog {
+  const clean: DayLog = { localDate: log.localDate, updatedAt: log.updatedAt }
+  for (const key of DAY_LOG_FIELDS) {
+    if (log[key] !== undefined) {
+      Object.assign(clean, { [key]: log[key] })
+    }
+  }
+  return clean
 }
 
 // A set with exactly the known fields, in a fixed order.
@@ -208,7 +253,7 @@ export async function readCurrentExtras(): Promise<{
 
 // Readable at the top level, but one compact line per logged set, per XP
 // award and per quest day, to keep the file small.
-const COMPACT_LISTS = ['sets', 'xpAwards', 'questDays'] as const
+const COMPACT_LISTS = ['sets', 'xpAwards', 'questDays', 'dayLogs'] as const
 
 export function backupToText(backup: BackupFile): string {
   const lists = COMPACT_LISTS.filter((key) => backup.data[key] !== undefined)
@@ -300,7 +345,9 @@ function isNumberBetween(value: unknown, min: number, max: number): value is num
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
 }
 
-function validateBody(value: unknown): BodyRecord | string {
+// allowGoals: version 8 and above may carry sex, the target ranges and the
+// goal start. Older files never do (the fields are ignored).
+function validateBody(value: unknown, allowGoals: boolean): BodyRecord | string {
   if (!isRecord(value)) {
     return 'Body data is not valid.'
   }
@@ -313,12 +360,165 @@ function validateBody(value: unknown): BodyRecord | string {
   if (!isCount(value.updatedAt) || value.updatedAt === 0) {
     return 'Body data date is not valid.'
   }
-  return {
+  const body: BodyRecord = {
     id: BODY_ID,
     heightCm: value.heightCm,
     weightKg: value.weightKg,
     updatedAt: value.updatedAt,
   }
+  if (!allowGoals) {
+    return body
+  }
+
+  if (value.sex !== undefined) {
+    if (value.sex !== 'male' && value.sex !== 'female') {
+      return 'Sex in this backup is not valid.'
+    }
+    body.sex = value.sex
+  }
+  // Each pair is both present or both absent; a range needs min < max.
+  const pair = (a: unknown, b: unknown) => (a === undefined) === (b === undefined)
+  const { goalMinKg, goalMaxKg, bodyFatMinPct, bodyFatMaxPct, goalStartKg, goalSetDate } = value
+  if (!pair(goalMinKg, goalMaxKg)) {
+    return 'Target weight range in this backup is not valid.'
+  }
+  if (goalMinKg !== undefined) {
+    if (
+      !isNumberBetween(goalMinKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG) ||
+      !isNumberBetween(goalMaxKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG) ||
+      goalMinKg >= goalMaxKg
+    ) {
+      return 'Target weight range in this backup is not valid.'
+    }
+    body.goalMinKg = goalMinKg
+    body.goalMaxKg = goalMaxKg
+  }
+  if (!pair(bodyFatMinPct, bodyFatMaxPct)) {
+    return 'Target body fat range in this backup is not valid.'
+  }
+  if (bodyFatMinPct !== undefined) {
+    if (
+      !isNumberBetween(bodyFatMinPct, MIN_BODY_FAT_PCT, MAX_BODY_FAT_PCT) ||
+      !isNumberBetween(bodyFatMaxPct, MIN_BODY_FAT_PCT, MAX_BODY_FAT_PCT) ||
+      bodyFatMinPct >= bodyFatMaxPct
+    ) {
+      return 'Target body fat range in this backup is not valid.'
+    }
+    body.bodyFatMinPct = bodyFatMinPct
+    body.bodyFatMaxPct = bodyFatMaxPct
+  }
+  if (!pair(goalStartKg, goalSetDate)) {
+    return 'Goal start in this backup is not valid.'
+  }
+  if (goalStartKg !== undefined) {
+    if (!isNumberBetween(goalStartKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG) || !isRealLocalDate(goalSetDate)) {
+      return 'Goal start in this backup is not valid.'
+    }
+    body.goalStartKg = goalStartKg
+    body.goalSetDate = goalSetDate
+  }
+  return body
+}
+
+// Day logs (version 8 and above). Every check runs before anything is
+// written; unknown fields are rejected.
+const MAX_DAY_LOGS = 20_000
+const DAY_LOG_KEYS: ReadonlySet<string> = new Set(['localDate', 'updatedAt', ...DAY_LOG_FIELDS])
+
+function isWholeBetween(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+
+function validateDayLogs(value: unknown): DayLog[] | string {
+  if (!Array.isArray(value)) {
+    return 'Day logs are missing from this backup.'
+  }
+  if (value.length > MAX_DAY_LOGS) {
+    return 'This backup has too many day logs.'
+  }
+  const seenDates = new Set<string>()
+  const logs: DayLog[] = []
+  for (let index = 0; index < value.length; index++) {
+    const problem = (reason: string) => `Day log ${index + 1} in this backup is not valid: ${reason}`
+    const entry: unknown = value[index]
+    if (!isRecord(entry)) {
+      return problem('it is not a day log.')
+    }
+    const unknownKey = Object.keys(entry).find((key) => !DAY_LOG_KEYS.has(key))
+    if (unknownKey !== undefined) {
+      return problem(`its field ${unknownKey.slice(0, 40)} is not known.`)
+    }
+    const localDate = entry.localDate
+    if (!isRealLocalDate(localDate)) {
+      return problem('its date is not valid.')
+    }
+    if (seenDates.has(localDate)) {
+      return problem(`${localDate} is listed twice.`)
+    }
+    seenDates.add(localDate)
+    if (!isCount(entry.updatedAt) || entry.updatedAt === 0 || entry.updatedAt > MAX_TIME) {
+      return problem('its time is not valid.')
+    }
+    const log: DayLog = { localDate, updatedAt: entry.updatedAt }
+    const { weightKg, neckCm, waistCm, hipsCm, sleepMinutes, sleepQuality, mood, moodNote, waterMl, meditationMinutes } =
+      entry
+    if (weightKg !== undefined) {
+      if (!isNumberBetween(weightKg, MIN_WEIGHT_KG, MAX_WEIGHT_KG)) {
+        return problem('its weight is not valid.')
+      }
+      log.weightKg = weightKg
+    }
+    for (const [key, cm] of [
+      ['neckCm', neckCm],
+      ['waistCm', waistCm],
+      ['hipsCm', hipsCm],
+    ] as const) {
+      if (cm !== undefined) {
+        if (!isNumberBetween(cm, MIN_GIRTH_CM, MAX_GIRTH_CM)) {
+          return problem(`its ${key} is not valid.`)
+        }
+        log[key] = cm
+      }
+    }
+    if (sleepMinutes !== undefined) {
+      if (!isWholeBetween(sleepMinutes, 0, MAX_SLEEP_MINUTES) || sleepMinutes % SLEEP_STEP_MINUTES !== 0) {
+        return problem('its sleep is not valid.')
+      }
+      log.sleepMinutes = sleepMinutes
+    }
+    if (sleepQuality !== undefined) {
+      if (!isWholeBetween(sleepQuality, 1, 5)) {
+        return problem('its sleep quality is not valid.')
+      }
+      log.sleepQuality = sleepQuality
+    }
+    if (mood !== undefined) {
+      if (!isWholeBetween(mood, 1, 5)) {
+        return problem('its mood is not valid.')
+      }
+      log.mood = mood
+    }
+    if (moodNote !== undefined) {
+      if (typeof moodNote !== 'string' || moodNote.length > MAX_MOOD_NOTE) {
+        return problem('its mood note is not valid.')
+      }
+      log.moodNote = moodNote
+    }
+    if (waterMl !== undefined) {
+      if (!isWholeBetween(waterMl, 0, MAX_WATER_ML) || waterMl % WATER_STEP_ML !== 0) {
+        return problem('its water is not valid.')
+      }
+      log.waterMl = waterMl
+    }
+    if (meditationMinutes !== undefined) {
+      if (!isWholeBetween(meditationMinutes, 0, MAX_MEDITATION_MINUTES)) {
+        return problem('its meditation is not valid.')
+      }
+      log.meditationMinutes = meditationMinutes
+    }
+    logs.push(log)
+  }
+  return logs
 }
 
 // allowTargets: version 7 and above may carry target sets per exercise.
@@ -858,7 +1058,7 @@ export function parseBackup(text: string): ParseResult {
   }
   let body: BodyRecord | null = null
   if (parsed.data.body !== null) {
-    const result = validateBody(parsed.data.body)
+    const result = validateBody(parsed.data.body, parsed.version >= 8)
     if (typeof result === 'string') {
       return { ok: false, error: result }
     }
@@ -950,6 +1150,27 @@ export function parseBackup(text: string): ParseResult {
     return { ok: false, error: questDays }
   }
 
+  // Versions 6 and 7 have no day logs: leave the current ones untouched,
+  // even if the file happens to contain that field.
+  if (parsed.version < 8) {
+    return {
+      ok: true,
+      warnings,
+      backup: {
+        format: BACKUP_FORMAT,
+        version: parsed.version,
+        exportedAt: parsed.exportedAt,
+        data: { profile, health, body, plans, sets, xpAwards, questDays },
+      },
+    }
+  }
+
+  // Version 8 and above must state day logs explicitly (a list, may be empty).
+  const dayLogs = validateDayLogs(parsed.data.dayLogs)
+  if (typeof dayLogs === 'string') {
+    return { ok: false, error: dayLogs }
+  }
+
   return {
     ok: true,
     warnings,
@@ -957,7 +1178,7 @@ export function parseBackup(text: string): ParseResult {
       format: BACKUP_FORMAT,
       version: parsed.version,
       exportedAt: parsed.exportedAt,
-      data: { profile, health, body, plans, sets, xpAwards, questDays },
+      data: { profile, health, body, plans, sets, xpAwards, questDays, dayLogs },
     },
   }
 }
@@ -968,7 +1189,7 @@ export function parseBackup(text: string): ParseResult {
 export async function applyBackup(backup: BackupFile): Promise<void> {
   await db.transaction(
     'rw',
-    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays],
+    [db.profile, db.health, db.body, db.plans, db.sets, db.xpAwards, db.questDays, db.dayLogs],
     async () => {
       // A backup without a week schedule (versions 1 to 6) keeps this device's
       // schedule, like every other kind of data an older file does not carry.
@@ -989,10 +1210,14 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
         }
       }
       // Only touch body and plans when the backup includes them (version 3 and above).
+      // A body record from a file older than version 8 carries no sex, target
+      // ranges or goal start: this device's values are kept, like the schedule.
       if (backup.data.body !== undefined) {
+        const currentBody = await db.body.get(BODY_ID)
         await db.body.clear()
         if (backup.data.body) {
-          await db.body.put(backup.data.body)
+          const keepGoals = backup.version < 8 && currentBody !== undefined
+          await db.body.put(keepGoals ? { ...goalFieldsOf(currentBody), ...backup.data.body } : backup.data.body)
         }
       }
       if (backup.data.plans !== undefined) {
@@ -1019,6 +1244,22 @@ export async function applyBackup(backup: BackupFile): Promise<void> {
         await db.questDays.clear()
         await db.questDays.bulkPut(backup.data.questDays)
       }
+      // Only touch day logs when the backup includes them (version 8 and above).
+      if (backup.data.dayLogs !== undefined) {
+        await db.dayLogs.clear()
+        await db.dayLogs.bulkPut(backup.data.dayLogs)
+      }
     },
   )
+}
+
+// Only the version 8 body fields (sex, target ranges, goal start) of a record.
+function goalFieldsOf(body: BodyRecord): Partial<BodyRecord> {
+  const keep: Partial<BodyRecord> = {}
+  for (const key of ['sex', 'goalMinKg', 'goalMaxKg', 'bodyFatMinPct', 'bodyFatMaxPct', 'goalStartKg', 'goalSetDate'] as const) {
+    if (body[key] !== undefined) {
+      Object.assign(keep, { [key]: body[key] })
+    }
+  }
+  return keep
 }

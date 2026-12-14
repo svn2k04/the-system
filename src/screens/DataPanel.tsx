@@ -274,6 +274,8 @@ function DataPanel() {
       ['plans', backup.data.plans !== undefined],
       ['logged sets', backup.data.sets !== undefined],
       ['XP award history', backup.data.xpAwards !== undefined],
+      // Only a validated version 8 file sets dayLogs; older files keep yours.
+      ['day logs (weight, sleep, mood, water, meditation)', backup.data.dayLogs !== undefined],
     ]
     const replaced = ['profile']
     const kept: string[] = []
