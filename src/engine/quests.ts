@@ -86,7 +86,7 @@ export type DayProgress = Partial<Record<QuestId, Progress>>
 // One stored day (database table questDays, key localDate).
 export interface QuestDay {
   localDate: string // 'YYYY-MM-DD'
-  progress: DayProgress // latest values seen that day
+  progress: DayProgress // best values seen while the day was open (never lowered)
   paused: boolean // health was not ready + normal that day (or not provably normal)
   closedAt: number | null // set once when the day closes; never changed after
   // Batch 3b-1 (absent on older rows = a training day):
@@ -242,6 +242,123 @@ export function walkProgress(minutesToday: number): Progress {
   return {
     done: Math.min(whole(minutesToday), MAX_PROGRESS_VALUE),
     target: QUEST_RULES.walkTargetMinutes,
+  }
+}
+
+// ---- Today's facts and the high-water mark ----
+
+// What a day has achieved: the facts stored in its questDays record.
+export interface DayFacts {
+  progress: DayProgress
+  workoutDay?: MuscleDay
+  doneDays: MuscleDay[]
+}
+
+// The LIVE facts of a day, from the current plan and the day's sets. Cardio
+// minutes count as CARDIO on training days, WALK on rest days. The workout is
+// always kept (training on a rest day still keeps the streak).
+export function dayFacts(input: WorkoutInput, cardioMinutes: number, dayType: DayType): DayFacts {
+  const workout = workoutProgress(input)
+  const progress: DayProgress = {
+    workout: workout ? { done: workout.done, target: workout.target } : { done: 0, target: 0 },
+    ...(dayType === 'rest' ? { walk: walkProgress(cardioMinutes) } : { cardio: cardioProgress(cardioMinutes) }),
+  }
+  return {
+    progress,
+    ...(workout && isMuscleDay(workout.day) ? { workoutDay: workout.day } : {}),
+    doneDays: muscleDaysDone(input).filter(isMuscleDay),
+  }
+}
+
+// true when the fresh pair should replace the stored one: its share is at
+// least as high (whole-number cross-multiplication; ties go to fresh so a plan
+// change before training shows at once), and an empty plan (target 0) never
+// replaces a real target.
+function freshWins(stored: Progress, fresh: Progress): boolean {
+  if (fresh.target <= 0) {
+    return stored.target <= 0
+  }
+  if (stored.target <= 0) {
+    return true
+  }
+  const credited = (p: Progress) => Math.min(whole(p.done), p.target)
+  return credited(fresh) * stored.target >= credited(stored) * fresh.target
+}
+
+// The muscle days with at least one set logged today, by each exercise's own
+// muscle group (a plan day only holds its own group, so plan edits do not
+// matter). groupOf: the exercise's group, or undefined for an unknown id.
+export function trainedMuscleDays(
+  setsToday: Readonly<Record<string, number>>,
+  groupOf: (exerciseId: string) => string | undefined,
+): MuscleDay[] {
+  const trained = new Set<string>()
+  for (const [id, count] of Object.entries(setsToday)) {
+    if (whole(count) > 0) {
+      const group = groupOf(id)
+      if (group !== undefined) {
+        trained.add(group)
+      }
+    }
+  }
+  return MUSCLE_DAYS.filter((day) => trained.has(day))
+}
+
+// HIGH-WATER MARK for the day that is still open: what it has achieved only
+// goes up. Plan edits and deleted sets never lower it. Per quest the best share
+// seen is kept (cardio and walk: the most minutes); a muscle day that reached
+// 80 % on this date stays in doneDays. Closed days never pass through here.
+// trainedDays (optional): the muscle days that still have sets today. A banked
+// muscle day whose sets were ALL deleted is dropped (its workout credit and its
+// doneDays entry); a partial deletion keeps it. Left out: no such check.
+export function bankDay(
+  previous: Pick<QuestDay, 'progress' | 'workoutDay' | 'doneDays'> | undefined,
+  fresh: DayFacts,
+  trainedDays?: readonly MuscleDay[],
+): DayFacts {
+  const stillTrained = (day: MuscleDay) => trainedDays === undefined || trainedDays.includes(day)
+  if (previous) {
+    const dropWorkout = previous.workoutDay !== undefined && !stillTrained(previous.workoutDay)
+    const { workout: storedWorkout, ...otherProgress } = previous.progress
+    previous = {
+      progress: dropWorkout ? otherProgress : { ...otherProgress, ...(storedWorkout ? { workout: storedWorkout } : {}) },
+      ...(dropWorkout || previous.workoutDay === undefined ? {} : { workoutDay: previous.workoutDay }),
+      doneDays: (previous.doneDays ?? []).filter(stillTrained),
+    }
+  }
+  if (!previous) {
+    return {
+      progress: { ...fresh.progress },
+      ...(fresh.workoutDay !== undefined ? { workoutDay: fresh.workoutDay } : {}),
+      doneDays: [...fresh.doneDays],
+    }
+  }
+  const progress: DayProgress = {}
+  let workoutFromFresh = true
+  for (const id of ALL_QUEST_IDS) {
+    const stored = previous.progress[id]
+    const now = fresh.progress[id]
+    if (stored && now) {
+      const useFresh = freshWins(stored, now)
+      progress[id] = useFresh ? { ...now } : { ...stored }
+      if (id === 'workout') {
+        workoutFromFresh = useFresh
+      }
+    } else if (now) {
+      progress[id] = { ...now }
+    } else if (stored) {
+      progress[id] = { ...stored }
+      if (id === 'workout') {
+        workoutFromFresh = false
+      }
+    }
+  }
+  const workoutDay = workoutFromFresh ? fresh.workoutDay : (previous.workoutDay ?? fresh.workoutDay)
+  const done = new Set<MuscleDay>([...(previous.doneDays ?? []), ...fresh.doneDays])
+  return {
+    progress,
+    ...(workoutDay !== undefined ? { workoutDay } : {}),
+    doneDays: MUSCLE_DAYS.filter((day) => done.has(day)),
   }
 }
 

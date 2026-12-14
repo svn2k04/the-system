@@ -83,16 +83,32 @@ function rewardLine(id: QuestId, p: Progress): string {
   return id === 'walk' ? '' : 'NO REWARD BELOW 50 PERCENT.'
 }
 
+const KEPT_TEXT = 'KEPT FROM EARLIER TODAY. PLAN CHANGES AND DELETED SETS DO NOT LOWER IT.'
+
+// true when the live share (current plan and sets) is below the banked one.
+// Whole-number cross-multiplication, as in the engine.
+function liveBelowBanked(live: Progress | null, banked: Progress): boolean {
+  if (banked.target <= 0) {
+    return false
+  }
+  if (live === null || live.target <= 0) {
+    return true
+  }
+  const credited = (p: Progress) => Math.min(p.done, p.target)
+  return credited(live) * banked.target < credited(banked) * live.target
+}
+
 function todayCards(view: QuestView): TodayCard[] {
   if (view.dayType === 'rest') {
     const w = view.walk
+    const kept = liveBelowBanked(view.live.walk, w)
     return [
       {
         id: 'walk',
         detail: `${Math.min(w.done, 9999)} / ${w.target} MIN`,
         progress: w,
         line: rewardLine('walk', w),
-        note: isComplete(w) ? '' : REST_DAY_TEXT,
+        note: kept ? KEPT_TEXT : isComplete(w) ? '' : REST_DAY_TEXT,
         done: isComplete(w),
       },
     ]
@@ -117,7 +133,7 @@ function todayCards(view: QuestView): TodayCard[] {
         : `${dayName(w.day)} DAY · ${w.done} / ${w.target} SETS`,
       progress: w,
       line: rewardLine('workout', w),
-      note: '',
+      note: liveBelowBanked(view.live.workout, w) ? KEPT_TEXT : '',
       done: isWorkoutDone(w),
     })
   }
@@ -127,7 +143,7 @@ function todayCards(view: QuestView): TodayCard[] {
     detail: `${Math.min(c.done, 9999)} / ${c.target} MIN`,
     progress: c,
     line: rewardLine('cardio', c),
-    note: '',
+    note: liveBelowBanked(view.live.cardio, c) ? KEPT_TEXT : '',
     done: isComplete(c),
   })
   return cards
@@ -264,8 +280,9 @@ function SessionPanel({ view }: { view: QuestView }) {
       )}
       {otherDay && (
         <p className="quest-note">
-          YOU TRAINED {dayName(otherDay)} TODAY. IT COUNTS FOR TODAY&apos;S QUEST AND FOR {dayName(otherDay)} THIS
-          WEEK.
+          {view.doneDays.includes(otherDay)
+            ? `YOU TRAINED ${dayName(otherDay)} TODAY. IT COUNTS FOR TODAY'S QUEST AND FOR ${dayName(otherDay)} THIS WEEK.`
+            : `YOU TRAINED ${dayName(otherDay)} TODAY. IT COUNTS FOR TODAY'S QUEST.`}
         </p>
       )}
       {trainedOnRest && (
@@ -420,6 +437,7 @@ function Rules() {
             100 %: +{r.reward.workout} XP (workout) and +{r.reward.cardio} XP (cardio) at once. From 50 %: a
             partial reward when the day ends. Below 50 %: no reward.
           </li>
+          <li>RESULTS FOR TODAY ONLY GO UP. PLAN EDITS AND DELETED SETS DO NOT LOWER THEM.</li>
           <li>
             A scheduled rest day is protected. The WALK is optional: {r.walkTargetMinutes} to{' '}
             {r.walkOptionalMinutes} minutes, +{r.reward.walk} XP.

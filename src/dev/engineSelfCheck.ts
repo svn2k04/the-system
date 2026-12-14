@@ -52,9 +52,13 @@ import {
   sumCardioMinutes,
 } from '../engine/stats'
 import {
+  DAILY_QUESTS,
+  REST_DAY_QUESTS,
   addDays,
+  bankDay,
   cardioQuestXp,
   closeDayAwards,
+  dayFacts,
   dayResult,
   daysBetween,
   foldStreak,
@@ -63,7 +67,9 @@ import {
   missedDayPaused,
   muscleDaysDone,
   newAwards,
+  openDayAwards,
   planDayProgress,
+  trainedMuscleDays,
   walkQuestXp,
   weekAward,
   weekStart,
@@ -72,7 +78,16 @@ import {
   workoutProgress,
   workoutQuestXp,
 } from '../engine/quests'
-import type { DayResult, QuestAward, StreakState, WeekDayRecord, WeekStatus } from '../engine/quests'
+import type {
+  DayFacts,
+  DayResult,
+  DayType,
+  QuestAward,
+  QuestId,
+  StreakState,
+  WeekDayRecord,
+  WeekStatus,
+} from '../engine/quests'
 import { missingGatePillars } from '../storage/planRules'
 import { plausibilityForSet } from '../engine/strength'
 import { awardForNewSet } from '../engine/award'
@@ -83,6 +98,7 @@ import type { BackupFile } from '../storage/backup'
 import type { TodayAward, XpBreakdown, XpInput } from '../engine/xp'
 import type { SetValues } from '../storage/logRules'
 import type { Equipment, ExerciseKind, MuscleGroup } from '../data/exerciseTypes'
+import { EXERCISES_BY_ID } from '../data'
 import { kgText, lastTime } from '../engine/lastTime'
 import type { HistorySet } from '../engine/lastTime'
 
@@ -1735,6 +1751,121 @@ export function runEngineSelfCheck(): CheckReport {
     '118. LAST TIME: sets missing their numbers are ignored',
     'last - | best - | FIRST TIME: PICK A WEIGHT YOU CAN LIFT 8 TO 12 TIMES',
     lastTimeText('weighted', 'barbell', [lift('2026-12-10', null, 10), lift('2026-12-10', 50, 0)]),
+  )
+
+  // 119-124. HIGH-WATER MARK: today's results only go up while the day is open.
+  // Monday 2026-12-14 (chest). Chest c1-c5, back b1-b5, daily f1 a1 a2; every
+  // target 2, so each day is 16 sets. Synthetic ids.
+  const HW_DATE = '2026-12-14'
+  const HW_CHEST = ['c1', 'c2', 'c3', 'c4', 'c5']
+  const facts = (
+    sets: Record<string, number>,
+    cardio: number,
+    opts: { extraChest?: string[]; targets?: Record<string, number>; dayType?: DayType } = {},
+  ) =>
+    dayFacts(
+      {
+        muscleDays: [
+          { day: 'chest', exerciseIds: [...HW_CHEST, ...(opts.extraChest ?? [])] },
+          { day: 'back', exerciseIds: ['b1', 'b2', 'b3', 'b4', 'b5'] },
+        ],
+        dailyStrengthIds: ['f1', 'a1', 'a2'],
+        setsToday: sets,
+        targetFor: (id) => opts.targets?.[id],
+      },
+      cardio,
+      opts.dayType ?? 'training',
+    )
+  const pair = (f: DayFacts) => `${f.progress.workout?.done}/${f.progress.workout?.target}`
+  const closeText = (f: DayFacts, quests: readonly QuestId[] = DAILY_QUESTS) =>
+    closeDayAwards(HW_DATE, f.progress, quests)
+      .map((a) => `${a.key.split(':')[1]} ${a.xp}`)
+      .join(' + ') || 'none'
+  const resultOf = (f: DayFacts, scheduled: 'chest' | 'rest' = 'chest') =>
+    dayResult({ progress: f.progress, paused: false, scheduled })
+  const fullDay = { c1: 2, c2: 2, c3: 2, c4: 2, c5: 2, f1: 2, a1: 2, a2: 2 }
+  const finished = bankDay(undefined, facts(fullDay, 30))
+
+  const afterEdit = bankDay(finished, facts(fullDay, 30, { extraChest: ['c6', 'c7'], targets: { c1: 4 } }))
+  text(
+    '119. plan edit after finishing (chest 16/16, then fresh 16/22)',
+    'chest 16/16 | doneDays chest | close workout 50 + cardio 15 | done',
+    `${afterEdit.workoutDay} ${pair(afterEdit)} | doneDays ${afterEdit.doneDays.join(',')} | close ${closeText(afterEdit)} | ${resultOf(afterEdit)}`,
+  )
+  const afterDelete = bankDay(finished, facts({ ...fullDay, c4: 0, c5: 0 }, 0))
+  text(
+    '120. sets deleted after finishing (fresh 12/16, cardio 0)',
+    'chest 16/16 | cardio 30 | doneDays chest | close workout 50 + cardio 15 | done',
+    `${afterDelete.workoutDay} ${pair(afterDelete)} | cardio ${afterDelete.progress.cardio?.done} | doneDays ${afterDelete.doneDays.join(',')} | close ${closeText(afterDelete)} | ${resultOf(afterDelete)}`,
+  )
+  const twelve = { c1: 2, c2: 2, c3: 2, c4: 2, c5: 2, f1: 2 }
+  const grown = { extraChest: ['c6'] }
+  const up1 = bankDay(undefined, facts(twelve, 0))
+  const up2 = bankDay(up1, facts(twelve, 0, grown))
+  const up3 = bankDay(up2, facts({ ...twelve, a1: 2 }, 0, grown))
+  const up4 = bankDay(up3, facts({ ...twelve, a1: 2, a2: 1 }, 0, grown))
+  text(
+    '121. increase after a decrease (12/16, plan grows, 14/18, 15/18)',
+    'after edit 12/16 | after a1 14/18 | after a2 15/18 done | close workout 41 | done',
+    `after edit ${pair(up2)} | after a1 ${pair(up3)} | after a2 ${pair(up4)}${isWorkoutDone(up4.progress.workout) ? ' done' : ''} | close ${closeText(up4)} | ${resultOf(up4)}`,
+  )
+  const nine = { c1: 1, c2: 1, c3: 1, c4: 1, c5: 1, f1: 2, a1: 2 }
+  const partly = bankDay(bankDay(undefined, facts(nine, 10)), facts(nine, 10, { extraChest: ['c6', 'c7'] }))
+  text(
+    '122. unfinished day (9/16, cardio 10), then the plan grew (fresh 9/20)',
+    'banked 9/16 | close workout 28 | notdone',
+    `banked ${pair(partly)} | close ${closeText(partly)} | ${resultOf(partly)}`,
+  )
+  const switched = bankDay(finished, facts(fullDay, 30, { dayType: 'rest' }))
+  text(
+    '123. schedule switched to rest after finishing',
+    'keys cardio,walk,workout | close walk 10 | done',
+    `keys ${Object.keys(switched.progress).sort().join(',')} | close ${closeText(switched, REST_DAY_QUESTS)} | ${resultOf(switched, 'rest')}`,
+  )
+  const zeroOf16 = { progress: { workout: { done: 0, target: 16 } }, doneDays: [] }
+  text(
+    '124. before training the plan grows (0/16 -> 0/18); an empty plan (0/0) never replaces 0/16',
+    '0/18 / 0/16',
+    [
+      pair(bankDay(zeroOf16, { progress: { workout: { done: 0, target: 18 } }, doneDays: [] })),
+      pair(bankDay(zeroOf16, { progress: { workout: { done: 0, target: 0 } }, doneDays: [] })),
+    ].join(' / '),
+  )
+
+  // 125-128. A banked muscle day whose sets were ALL deleted is dropped (same
+  // setup as 119). trainedDays = the muscle days that still have sets today.
+  const mistake = bankDay(undefined, facts({ b1: 1 }, 0), ['back'])
+  const cleaned = bankDay(mistake, facts({}, 0), [])
+  const oldRule = bankDay(mistake, facts({}, 0))
+  text(
+    '125. back set logged by mistake on a chest day, then deleted',
+    'chest 0/16 | doneDays - | close none | notdone | old rule back 1/16',
+    `${cleaned.workoutDay} ${pair(cleaned)} | doneDays ${cleaned.doneDays.join(',') || '-'} | close ${closeText(cleaned)} | ${resultOf(cleaned)} | old rule ${oldRule.workoutDay} ${pair(oldRule)}`,
+  )
+  const backDay = { b1: 2, b2: 2, b3: 2, b4: 2, b5: 2, f1: 2, a1: 2, a2: 2 }
+  const wrongDay = bankDay(undefined, facts(backDay, 0), ['back'])
+  const paidAtOnce = openDayAwards(HW_DATE, wrongDay.progress, DAILY_QUESTS)
+    .map((a) => `${a.key.split(':')[1]} ${a.xp}`)
+    .join(' + ')
+  const wrongCleaned = bankDay(wrongDay, facts({ f1: 2, a1: 2, a2: 2 }, 0), [])
+  text(
+    '126. a mistaken day reached 100 %, then all its sets were deleted',
+    'paid at once workout 50 | after delete chest 6/16 | doneDays - | close none | notdone',
+    `paid at once ${paidAtOnce} | after delete ${wrongCleaned.workoutDay} ${pair(wrongCleaned)} | doneDays ${wrongCleaned.doneDays.join(',') || '-'} | close ${closeText(wrongCleaned)} | ${resultOf(wrongCleaned)}`,
+  )
+  const partDeleted = bankDay(wrongDay, facts({ b1: 2, b2: 2, b3: 2, f1: 2, a1: 2, a2: 2 }, 0), ['back'])
+  text(
+    '127. a partial deletion keeps the bank (fresh back 12/16)',
+    'back 16/16 | doneDays back | done',
+    `${partDeleted.workoutDay} ${pair(partDeleted)} | doneDays ${partDeleted.doneDays.join(',')} | ${resultOf(partDeleted)}`,
+  )
+  text(
+    '128. trainedMuscleDays with real library ids',
+    'chest',
+    trainedMuscleDays(
+      { 'barbell-bench-press': 2, 'dumbbell-row': 0, 'cable-crunch': 1, 'unknown-id': 1 },
+      (id) => EXERCISES_BY_ID.get(id)?.group,
+    ).join(',') || '-',
   )
 
   const passed = results.filter((r) => r.pass).length
